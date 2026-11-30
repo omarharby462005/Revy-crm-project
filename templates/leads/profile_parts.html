@@ -1,0 +1,83 @@
+{% from "components/ui.html" import booking_status, status %}
+{% from "tasks/parts.html" import task_status %}
+{% macro timestamp(value, cairo) -%}
+{% if value %}<time datetime="{{ cairo(value).isoformat() }}">{{ local_date(cairo(value), '%d %b %Y, %H:%M') }}</time>{% else %}—{% endif %}
+{%- endmacro %}
+
+{% macro message_bubble(message, cairo) -%}
+<li class="message-bubble message-bubble--{{ message.sender }}">
+    <div class="record-meta"><strong>{{ tr('Lead') if message.sender == 'lead' else tr('Bot') }}</strong><span>{{ {'whatsapp': 'WhatsApp', 'messenger': 'Messenger', 'agent': 'AI Agent'}[message.source] }}</span></div>
+    {% if message.content %}<p class="profile-text" dir="auto">{{ message.content }}</p>{% endif %}
+    {% for media in message.attachments|default(()) %}
+        <div class="conversation-attachment">
+        {% if media.available %}
+            {% set url = url_for('agent.attachment', media_id=media.id) %}
+            {% if media.mime_type in ('image/jpeg', 'image/png', 'image/webp', 'image/gif') %}
+                <a href="{{ url }}" target="_blank" rel="noopener"><img src="{{ url }}" loading="lazy" alt="Open customer image"></a>
+            {% elif media.mime_type in ('audio/ogg', 'audio/mpeg', 'audio/wav', 'audio/mp4', 'audio/webm', 'audio/flac') %}
+                <audio controls preload="none" src="{{ url }}" aria-label="{{ tr('Customer voice or audio') }}"></audio>
+            {% else %}<span>{{ tr('Preview unavailable') }}</span>{% endif %}
+            <a href="{{ url_for('agent.attachment', media_id=media.id, download=1) }}">{{ tr('Download') }} {{ media.kind }}</a>
+        {% elif media.checksum %}<small>{{ tr('Attachment file unavailable') }}</small>
+        {% else %}<small>{{ tr(media.kind|capitalize) }} {{ tr('attachment pending') }}</small>{% endif %}
+        </div>
+    {% endfor %}
+    <small>{% if message.sent_at %}{{ timestamp(message.sent_at, cairo) }}{% else %}{{ tr('Reply time unavailable') }}{% endif %}
+        {% if message.pending %} ? {{ tr('Reply pending') }}{% endif %}</small>
+</li>
+{%- endmacro %}
+
+{% macro activity_entry(record, transition, writable, actor, may_edit, cairo) -%}
+{% set kind = 'note' if record.type == 'note' else 'procedure' %}
+<li class="profile-record" id="activity-{{ record.id }}">
+    <div class="record-meta"><strong>{{ tr(transition[0] or record.type|replace('_', ' ')|title) }}</strong><small>{{ timestamp(record.occurred_at, cairo) }}</small></div>
+    <small>{{ record.user.name if record.user else tr('System') }}</small>
+    {% if transition[1] %}<p class="profile-text" dir="auto">{{ transition[1] }}</p>{% endif %}
+    {% if record.description %}<p class="profile-text" dir="auto">{{ record.description }}</p>{% endif %}
+    {% if record.outcome %}<p class="profile-text" dir="auto"><strong>{{ tr('Outcome:') }}</strong> {{ record.outcome }}</p>{% endif %}
+    {% if writable and may_edit(actor, record) %}
+    <div class="row-actions">
+        <a href="{{ url_for('leads.activity_form', lead_id=record.lead_id, kind=kind, activity_id=record.id, operation='edit') }}">{{ tr('Edit') }} {{ kind }}</a>
+        <a href="{{ url_for('leads.activity_form', lead_id=record.lead_id, kind=kind, activity_id=record.id, operation='delete') }}">{{ tr('Delete') }} {{ kind }}</a>
+    </div>
+    {% endif %}
+</li>
+{%- endmacro %}
+
+{% macro related_entry(record, panel, now, cairo, actor, can_reschedule, can_record_outcome, writable, is_overdue) -%}
+<li class="profile-record">
+    <div class="record-meta"><strong>{{ record.type|capitalize if panel == 'bookings' else record.title }}</strong>
+        {% if panel == 'bookings' %}{{ booking_status(record.status) }}{% if is_overdue(record, now) %} {{ status("Overdue", "danger") }}{% endif %}
+        {% else %}{{ task_status(record.status) }}{% endif %}
+    </div>
+    {% if panel == 'bookings' %}
+        <small>{{ timestamp(record.start_at, cairo) }} · {{ tr('AI agent') if record.source == 'ai_agent' else tr('Manual') }}</small>
+        {% if record.description %}<p class="profile-text" dir="auto">{{ record.description }}</p>{% endif %}
+        {% if record.outcome %}<p class="profile-text" dir="auto"><strong>{{ tr('Outcome:') }}</strong> {{ record.outcome }}</p>{% endif %}
+        <div class="row-actions">
+            <a href="{{ url_for('bookings.detail', booking_id=record.id, origin=return_token('action')) }}">{{ tr('Action details') }}</a>
+            {% if can_reschedule(actor, record) %}
+                <a href="{{ url_for('bookings.lifecycle', booking_id=record.id, operation='reschedule', origin=return_token('action')) }}">{{ tr('Reschedule') }}</a>
+                <a href="{{ url_for('bookings.lifecycle', booking_id=record.id, operation='cancelled', origin=return_token('action')) }}">{{ tr('Cancel action') }}</a>
+            {% endif %}
+            {% if record.start_at <= now and can_record_outcome(actor, record) %}
+                <a href="{{ url_for('bookings.lifecycle', booking_id=record.id, operation='completed', origin=return_token('action')) }}">{{ tr('Mark completed') }}</a>
+                <a href="{{ url_for('bookings.lifecycle', booking_id=record.id, operation='no_show', origin=return_token('action')) }}">{{ tr('Mark no show') }}</a>
+            {% endif %}
+        </div>
+    {% else %}
+        <small>{{ tr('Due') }} {{ timestamp(record.due_at, cairo) }} · {{ tr(record.priority|capitalize) }} {{ tr('priority') }}</small>
+        {% if record.due_at < now and record.status in ('pending', 'in_progress') %}{{ status('Overdue', 'danger') }}{% endif %}
+        <div class="row-actions">
+            <a href="{{ url_for('tasks.detail', task_id=record.id, origin='profile') }}">{{ tr('Task details') }}</a>
+            {% if writable and record.status in ('pending', 'in_progress') %}
+                <a href="{{ url_for('tasks.mutate', task_id=record.id, action='edit', origin='profile') }}">{{ tr('Edit') }}</a>
+                {% if record.status == 'pending' %}<a href="{{ url_for('tasks.mutate', task_id=record.id, action='in_progress', origin='profile') }}">{{ tr('Start task') }}</a>{% endif %}
+                <a href="{{ url_for('tasks.mutate', task_id=record.id, action='completed', origin='profile') }}">{{ tr('Complete') }}</a>
+                <a href="{{ url_for('tasks.mutate', task_id=record.id, action='cancelled', origin='profile') }}">{{ tr('Cancel task') }}</a>
+            {% endif %}
+        </div>
+    {% endif %}
+    <small>{{ record.assigned_user.name if record.assigned_user else tr('Unassigned') }}</small>
+</li>
+{%- endmacro %}

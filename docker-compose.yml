@@ -1,0 +1,50 @@
+services:
+  web:
+    build: .
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      TZ: Africa/Cairo
+      CRM_AGENT_API_KEY: ${CRM_AGENT_API_KEY:-}
+      CRM_LOG_LEVEL: ${CRM_LOG_LEVEL:-INFO}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      CRM_SESSION_COOKIE_SECURE: ${CRM_SESSION_COOKIE_SECURE:-0}
+      DB_HOST: mysql
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+    volumes:
+      - agent_files:/var/lib/revy-agent
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:5000/health', timeout=5).close()"]
+      interval: 5s
+      timeout: 6s
+      retries: 6
+  mysql:
+    image: mysql:8.4
+    environment:
+      TZ: Africa/Cairo
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?Set MYSQL_DATABASE in .env}
+      MYSQL_USER: ${MYSQL_USER:?Set MYSQL_USER in .env}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql --protocol=TCP --host=127.0.0.1 --user=\"$$MYSQL_USER\" --database=\"$$MYSQL_DATABASE\" --execute='SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+volumes:
+  mysql_data:
+  agent_files:

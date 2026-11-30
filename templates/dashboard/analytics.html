@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon %}
+{% from "components/reporting.html" import card, filters_form, trend, distribution, comparison with context %}
+{% block content %}
+<header class="page-heading report-heading"><div><h1>{{ tr(title) }}</h1><p>{{ tr(report.scope|capitalize) }} {{ tr('report') }} · {{ period.first }} – {{ period.last }} · {{ tr('Cairo') }}</p></div></header>
+{{ filters_form(presets, filters, period, teams, employees, true) }}
+<div class="report-stack">
+  {% if report.historical %}
+    {% if report.historical_coverage.partial %}<p class="panel report-inset report-note">{{ tr('Historical coverage through') }} {{ local_date(cairo(report.historical_coverage.utc_end), '%d %b %Y at %H:%M') }} {{ tr('Cairo') }}.</p>{% endif %}
+    <div class="report-split">{% for chart in charts %}{{ trend(chart) }}{% endfor %}</div>
+    {% for name, keys in report_sections %}
+    <section><div class="report-section-heading"><h2>{{ tr(name) }}</h2><span>{{ tr('Reporting period') }}</span></div>
+      <div class="report-metric-grid">{% for key in keys if key in report.historical.metrics %}{{ card(key, report.historical.metrics, metrics, report.unavailable) }}{% endfor %}</div>
+    </section>
+    {% endfor %}
+    <div class="report-split">
+      {% for key, label in [('acquisition_source','Acquisition sources'), ('booking_creation','Booking sources'),
+                             ('booking_type','Booking types'), ('appointments','Appointment outcomes')] %}
+        {{ distribution(label, report.historical.distributions.get(key)) }}
+      {% endfor %}
+    </div>
+    {% for dimension, rows in comparisons.items() if rows %}{{ comparison(dimension|capitalize ~ ' performance', rows) }}{% endfor %}
+  {% else %}
+    <section class="panel report-inset"><h2>{{ tr('Historical measurements unavailable') }}</h2><p>{{ tr('Choose a period covered by your verified management tenure and team membership.') }}</p></section>
+  {% endif %}
+  {% if report.snapshot %}
+  <section><div class="report-section-heading"><h2>{{ tr('Current operational snapshot') }}</h2><span>{{ tr('Independent of the date range') }}</span></div>
+    <div class="report-metric-grid">{% for key, value in report.snapshot.items() if value is not mapping %}{{ card(key, report.snapshot, metrics, report.unavailable) }}{% endfor %}</div>
+  </section>
+  <div class="report-split">
+    {{ distribution('Current interest', report.snapshot.get('interest_distribution')) }}
+    {{ distribution('Current sales status', report.snapshot.get('sales_status_distribution')) }}
+  </div>
+  {% else %}<p class="report-note">{{ tr('Current workload is unavailable for this historical selection.') }}</p>{% endif %}
+  <details class="panel report-inset"><summary>{{ tr('How measurements are attributed') }}</summary>
+    <p>{{ tr("Historical work follows verified ownership and organizational membership at the time of the event. Unknown historical attributions remain unknown. Current snapshots follow current record access and are separate from the reporting period.") }}</p>
+    <p>{{ tr('Source selects the original acquisition channel. General tasks are included with All sources. N/A indicates unavailable coverage or an empty sample. Zero indicates a measured zero.') }}</p>
+  </details>
+</div>
+{% endblock %}

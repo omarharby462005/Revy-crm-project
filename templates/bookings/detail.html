@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon %}
+{% from "leads/profile_parts.html" import timestamp %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="booking-title">
+    <header><h2 id="booking-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <div class="overlay-body org-fields">
+        <dl class="profile-facts">
+            <dt>{{ tr('Customer phone') }}</dt><dd>{{ booking.lead.phone_number }}</dd>
+            <dt>{{ tr('Type') }}</dt><dd>{{ tr(booking.type|capitalize) }}</dd>
+            <dt>{{ tr('Source') }}</dt><dd>{{ tr(sources[booking.source]) }}</dd>
+            <dt>{{ tr('Acquisition source') }}</dt><dd>{{ tr(platform_label(booking.lead.source)) }}</dd>
+            <dt>{{ tr('Status') }}</dt><dd>{{ statuses[booking.status] }}{% if overdue %} ? {{ tr('Overdue') }}{% endif %}</dd>
+            <dt>{{ tr('Occurred') if booking.mode == 'recorded' else tr('Start') }} {{ tr('(Cairo)') }}</dt><dd>{{ timestamp(booking.start_at, cairo) }}</dd>
+            <dt>{{ tr('Historical assigned employee') if booking.status != 'scheduled' else tr('Assigned employee') }}</dt><dd>{{ booking.assigned_user.name if booking.assigned_user else tr('Unassigned') }}</dd>
+            {% if profile %}<dt>{{ tr('Current customer team') }}</dt><dd>{{ booking.lead.team.name if booking.lead.team else tr('No team') }}</dd>{% endif %}
+            <dt>{{ tr('Original creator') }}</dt><dd>{{ booking.creator.name if booking.creator else tr('System') }}</dd>
+            <dt>{{ tr('Description') }}</dt><dd class="profile-text" dir="auto">{{ booking.description or '—' }}</dd>
+            <dt>{{ tr('Outcome') }}</dt><dd class="profile-text" dir="auto">{{ booking.outcome or '—' }}</dd>
+            <dt>{{ tr('Created (Cairo)') }}</dt><dd>{{ timestamp(booking.created_at, cairo) }}</dd>
+            <dt>{{ tr('Updated (Cairo)') }}</dt><dd>{{ timestamp(booking.updated_at, cairo) }}</dd>
+            {% if booking.completed_at %}<dt>{{ tr('Completed (Cairo)') }}</dt><dd>{{ timestamp(booking.completed_at, cairo) }}</dd>{% endif %}
+        </dl>
+        {% if ai_contexts %}
+        <details><summary>{{ tr('Customer AI booking context') }}</summary>
+            {% for receipt in ai_contexts %}<p class="profile-text" dir="auto">{{ receipt.booking_context }}</p>{% endfor %}
+        </details>
+        {% endif %}
+        <footer class="row-actions">
+            {% if profile %}<a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=booking.lead_id, section='actions') }}">{{ tr('Lead profile') }}</a>{% endif %}
+            {% if claimable %}<a class="button button--primary" href="{{ url_for('bookings.claim', booking_id=booking.id, **calendar_args) }}">{{ tr('Claim booking') }}</a>{% endif %}
+            {% for action, label in actions.items() %}<a class="button button--secondary" href="{{ url_for('bookings.lifecycle', booking_id=booking.id, operation=action, **calendar_args) }}">{{ tr(label) }}</a>{% endfor %}
+        </footer>
+    </div>
+</dialog>
+{% endblock %}

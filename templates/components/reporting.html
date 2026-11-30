@@ -1,0 +1,107 @@
+{% from "components/ui.html" import icon, empty %}
+
+{% macro number(value, unit='count') -%}
+  {%- if value is none %}N/A
+  {%- elif unit == 'percent' %}{{ '%.1f'|format(value) }}%
+  {%- elif unit == 'seconds' %}{{ '%.1f'|format(value / 60) }} {{ tr("min") }}
+  {%- else %}{{ '{:,}'.format(value|int) }}{% endif -%}
+{%- endmacro %}
+
+{% macro card(key, values, metrics, unavailable) %}
+    {% set value = values.get(key) %}
+    {% set definition = metrics[key] %}
+    <article class="panel report-stat">
+      <span>{{ tr(definition.label) }}</span>
+      <strong>{{ number(value.value if value is mapping else value, definition.unit) }}</strong>
+      {% if value is mapping %}
+        <small>{{ value.numerator }} {{ tr("of") }} {{ value.denominator }} · {{ tr(definition.sample) }}{% if not value.denominator %} · {{ tr("No eligible sample") }}{% endif %}</small>
+      {% elif key in unavailable %}<small>{{ tr('Unavailable for this scope') }}</small>
+      {% elif value is none %}<small>{{ tr('No measured sample') }}</small>{% endif %}
+    </article>
+{% endmacro %}
+
+{% macro filters_form(presets, filters, period, teams, employees, scope_controls=false) %}
+<form method="get" class="panel report-filters" data-report-filters aria-label="{{ tr('Reporting filters') }}">
+    <label>{{ tr('Reporting period') }}<select name="preset" data-report-preset>
+      {% for value, label in presets.items() %}<option value="{{ value }}"{% if filters.preset == value %} selected{% endif %}>{{ tr(label) }}</option>{% endfor %}
+    </select></label>
+    <label data-report-date>{{ tr('Start date') }}<input type="date" name="first" value="{{ period.first }}"></label>
+    <label data-report-date>{{ tr('End date') }}<input type="date" name="last" value="{{ period.last }}"></label>
+    <label>{{ tr('Acquisition source') }}<select name="source"><option value="">{{ tr('All sources') }}</option>
+      {% for value in ['whatsapp', 'messenger', 'agent'] %}
+        {% set label = platform_label(value) %}
+      <option value="{{ value }}"{% if filters.source == value %} selected{% endif %}>{{ tr(label) }}</option>{% endfor %}
+    </select></label>
+    {% if scope_controls and current_user.role != 'salesperson' %}
+    <label>{{ tr('Scope') }}<select name="scope" data-report-scope>
+      <option value="">{{ tr('Automatic') }}</option>
+      {% if current_user.role == 'admin' %}<option value="company"{% if filters.scope == 'company' %} selected{% endif %}>{{ tr('Company') }}</option>{% endif %}
+      <option value="team"{% if filters.scope == 'team' %} selected{% endif %}>{{ tr('Team') }}</option>
+      <option value="employee"{% if filters.scope == 'employee' %} selected{% endif %}>{{ tr('Employee') }}</option>
+      {% if current_user.role == 'manager' %}<option value="personal"{% if filters.scope == 'personal' %} selected{% endif %}>{{ tr('Personal') }}</option>{% endif %}
+    </select></label>
+    <label>{{ tr('Team') }}<select name="team" data-report-team data-applied-team="{{ filters.team or '' }}"><option value="">{{ tr('Default team') }}</option>
+      {% for key, name in teams %}<option value="{{ key }}"{% if filters.team == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></label>
+    <label>{{ tr('Employee') }}<select name="employee" data-report-employee aria-describedby="report-team-help"><option value="">{{ tr('Default employee') }}</option>
+      {% for key, name in employees %}<option value="{{ key }}"{% if filters.employee == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select><small id="report-team-help" data-report-team-help hidden>{{ tr('Apply the team filter first to load eligible employees.') }}</small></label>
+    {% endif %}
+    <button class="button button--primary" type="submit">{{ tr('Apply filters') }}</button>
+</form>
+{% endmacro %}
+
+{% macro trend(chart) %}
+<section class="panel report-panel">
+  <header class="panel-heading"><h2>{{ icon('chart', 18) }} {{ tr(chart.title) }}</h2></header>
+  <div class="trend-body">
+    <ul class="chart-legend">{% for label, _, total in chart.paths %}<li class="series-{{ loop.index }}"><span></span>{{ tr(label) }} <strong>{{ total }}</strong></li>{% endfor %}</ul>
+    <svg class="report-chart" viewBox="0 0 600 182" role="img" aria-label="{{ tr(chart.title) }}, {{ chart.first }} through {{ chart.last }}">
+      {% for y, value in chart.ticks %}<path class="chart-grid" d="M22 {{ y }}H578"/><text x="3" y="{{ y + 4 }}">{{ value }}</text>{% endfor %}
+      {% for label, points, total in chart.paths %}
+        <polyline class="series-{{ loop.index }}" points="{{ points }}"/>
+        {% if chart.first == chart.last %}{% set xy = points.split(',') %}<circle class="series-{{ loop.index }}" cx="{{ xy[0] }}" cy="{{ xy[1] }}" r="4"/>{% endif %}
+      {% endfor %}
+    </svg>
+    <div class="chart-dates"><span>{{ chart.first }}</span>{% if chart.middle %}<span>{{ chart.middle }}</span>{% endif %}<span>{{ chart.last }}</span></div>
+    <details class="chart-details"><summary>{{ tr('Daily chart data') }}</summary>
+      <div class="table-wrap" tabindex="0" aria-label="Daily {{ tr(chart.title) }} data"><table>
+        <thead><tr><th scope="col">{{ tr('Cairo date') }}</th>{% for label in chart.labels %}<th scope="col">{{ tr(label) }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for day, values in chart.rows %}<tr><th scope="row">{{ day }}</th>{% for value in values %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
+  </div>
+</section>
+{% endmacro %}
+
+{% macro distribution(title, values) %}
+{% if values %}
+<section class="panel report-panel">
+  <header class="panel-heading"><h2>{{ icon('chart', 18) }} {{ tr(title) }}</h2></header>
+  <ul class="distribution">{% set maximum = [1, values.values()|max]|max %}
+    {% for key, value in values.items() %}
+    <li class="distribution-{{ key }}"><span>{{ tr(platform_label(key) if key in ('whatsapp', 'messenger', 'agent') else {'ai_agent': 'AI agent', 'no_show': 'No Show'}.get(key, key|replace('_',' ')|capitalize)) }}</span>
+      <meter value="{{ value }}" min="0" max="{{ maximum }}" aria-label="{{ tr(key|replace('_',' ')|capitalize) }}"></meter><strong>{{ value }}</strong></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% endmacro %}
+
+{% macro comparison(title, rows, compact=false) %}
+<section class="panel report-panel">
+  <header class="panel-heading"><h2>{{ icon('people', 18) }} {{ tr(title) }}</h2></header>
+  {% if rows %}
+  <div class="table-wrap" tabindex="0" aria-label="{{ tr(title) }}"><table>
+    <thead><tr><th scope="col">{{ tr('Name') }}</th><th scope="col">{{ tr('Conversions') }}</th><th scope="col">{{ tr('Conversion rate') }}</th><th scope="col">{{ tr('Won') }}</th>
+      {% if not compact %}<th scope="col">{{ tr('Lost') }}</th>{% endif %}<th scope="col">{{ tr('Win rate') }}</th>
+      {% if not compact %}<th scope="col">{{ tr('Bookings created') }}</th><th scope="col">{{ tr('Tasks completed') }}</th>{% endif %}</tr></thead>
+    <tbody>{% for name, row in rows %}{% set events = row.get('customer_events', {}) %}{% set rates = row.get('rates', {}) %}
+    <tr><th scope="row">{{ name }}</th><td>{{ events.get('converted', 0) }}</td><td>{{ number((row.get('conversion_rate') or {}).get('value'), 'percent') }}</td><td>{{ events.get('closed_won', 0) }}</td>
+      {% if not compact %}<td>{{ events.get('closed_lost', 0) }}</td>{% endif %}<td>{{ number(rates.get('win_rate', {}).get('value'), 'percent') }}</td>
+      {% if not compact %}<td>{{ row.get('booking_creation', {}).values()|sum }}</td><td>{{ row.get('completed_tasks', {}).values()|sum }}</td>{% endif %}</tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}{{ empty('No measured performance', 'Results appear when authorized activity is recorded.', 'chart') }}{% endif %}
+</section>
+{% endmacro %}

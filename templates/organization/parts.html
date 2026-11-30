@@ -1,0 +1,17 @@
+{% from "components/ui.html" import avatar, status %}
+{% macro employee_cells(employee, show_team=false) -%}
+<td><span class="org-name">{{ avatar(employee.name) }}<strong>{{ employee.name }}</strong></span></td>
+<td>{{ employee.email }}</td>
+<td>{{ status('Manager', 'info') if employee.role == 'manager' else status('Salesperson') }}</td>
+{% if show_team %}<td>{{ employee.team.name if employee.team else tr('No team') }}</td>{% endif %}
+<td>{{ status('Active', 'success') if employee.is_active else status('Inactive') }}</td>
+{%- endmacro %}
+
+{% macro page_controls(page, endpoint, filters) -%}
+<div class="pagination">
+    <span>{% if page.total %}{{ page.first }}–{{ page.last }} {{ tr('of') }} {{ page.total }} {{ tr('employees') }}{% else %}{{ tr('No employees') }}{% endif %}</span>
+    {% if page.has_prev %}<a class="icon-button" href="{{ url_for(endpoint, page=page.prev_num, **filters) }}" aria-label="{{ tr('Previous page') }}">‹</a>{% else %}<button type="button" class="icon-button" aria-label="{{ tr('Previous page') }}" disabled>‹</button>{% endif %}
+    {% if page.pages %}<strong>{{ page.page }} / {{ page.pages }}</strong>{% endif %}
+    {% if page.has_next %}<a class="icon-button" href="{{ url_for(endpoint, page=page.next_num, **filters) }}" aria-label="{{ tr('Next page') }}">›</a>{% else %}<button type="button" class="icon-button" aria-label="{{ tr('Next page') }}" disabled>›</button>{% endif %}
+</div>
+{%- endmacro %}

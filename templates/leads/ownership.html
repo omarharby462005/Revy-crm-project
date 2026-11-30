@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="ownership-title">
+    <header><h2 id="ownership-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <form method="post" action="{{ url_for('leads.ownership', attention=attention, opportunity=opportunity) }}" data-ownership>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="{{ action }}">
+        <input type="hidden" name="lead_id" value="{{ lead.id }}">
+        <div class="overlay-body org-fields">
+            <p><strong>{{ lead.phone_number }}</strong></p>
+            {% if action == 'release' %}
+            <p class="org-detail">{{ tr('This returns the lead to the Shared Inbox and clears the owner on related Scheduled bookings and open tasks.') }}</p>
+            {% else %}
+                {% if admin and action in ('claim', 'transfer') %}
+                <div class="field"><label for="destination-team">{{ tr('Destination team') }}</label><select id="destination-team" name="team_id" data-team-picker required><option value="">{{ tr('Select a team') }}</option>{% for team in teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select></div>
+                {% else %}
+                {% if action == 'assign' %}<input type="hidden" name="team_id" value="{{ lead.team_id }}">{% endif %}
+                <p class="org-detail">{{ lead.team.name if lead.team else (teams[0].name if teams else 'No active team available') }}</p>
+                {% endif %}
+                <div class="field"><label for="destination-owner">{{ tr('Assigned employee') }}</label><select id="destination-owner" name="employee_id" data-owner-picker>
+                    <option value="">{{ tr('Team pool') }}</option>
+                    {% for item in employees if action != 'assign' or item.team_id == lead.team_id %}
+                    <option value="{{ item.id }}" data-team="{{ item.team_id }}"{% if action == 'assign' and item.id == lead.assigned_user_id %} selected{% endif %}>{{ item.name }}</option>
+                    {% endfor %}
+                </select></div>
+            {% endif %}
+        </div>
+        <div class="overlay-actions"><a class="button button--secondary" href="{{ back }}">{{ tr('Cancel') }}</a><button class="button button--primary" type="submit">{{ tr(title) }}</button></div>
+    </form>
+</dialog>
+{% endblock %}

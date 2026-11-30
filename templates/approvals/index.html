@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import empty, icon, select_field %}
+{% block content %}
+<header class="page-heading"><h1>{{ icon('check', 27) }} {{ tr(title) }}</h1></header>
+<nav class="tabs lead-inbox-tabs" aria-label="{{ tr('Approvals') }}">
+    {% for key, label in (('pending', 'Pending Approval'), ('approved', 'Approved'), ('denied', 'Denied'), ('all', 'All')) %}
+    <a href="{{ url_for('.index', state=key, **filters) }}"{% if state == key %} aria-current="page"{% endif %}>{{ tr(label) }}</a>
+    {% endfor %}
+</nav>
+<form method="get" class="panel approval-filters">
+    <input type="hidden" name="state" value="{{ state }}">
+    <div class="field"><label for="q">{{ tr("Search customers") }}</label><input type="search" id="q" name="q" maxlength="150" value="{{ filters.q }}"></div>
+    {{ select_field('Action type', 'kind', [('', 'All types'), ('call', 'Call'), ('meeting', 'Meeting'), ('message', 'Message'), ('other', 'Other')], filters.kind) }}
+    {{ select_field('Requested operation', 'operation', [('', 'All operations'), ('schedule', 'Schedule'), ('record', 'Record'), ('reschedule', 'Reschedule'), ('completed', 'Completion'), ('cancelled', 'Cancellation'), ('no_show', 'No Show')], filters.operation) }}
+    {% for name, label, empty_label in [('employee', 'Employee', 'All employees'), ('team', 'Team', 'All teams'), ('manager', 'Manager', 'All managers')] if name in filter_choices %}
+    {{ select_field(label, name, [('', empty_label)] + filter_choices[name], filters[name], record_names=true) }}
+    {% endfor %}
+    {% for name, label in [('from_date', 'From date'), ('to_date', 'Through date')] %}
+    <div class="field"><label for="{{ name }}">{{ tr(label) }}</label><input type="date" name="{{ name }}" id="{{ name }}" value="{{ filters[name] }}"></div>
+    {% endfor %}
+    <div class="approval-controls">
+        <button class="button button--secondary">{{ tr('Apply filters') }}</button>
+        <a class="button button--secondary" href="{{ url_for('bookings.index', source='ai_agent') }}">{{ tr('AI Bookings') }}</a>
+    </div>
+</form>
+<div class="approval-stack">
+    {% set origin = return_token('action') %}
+    {% for row in page.items %}
+    {% include "approvals/card.html" %}
+    {% else %}{{ empty("No approval requests", "", "check") }}{% endfor %}
+</div>
+{% if page.pages > 1 %}
+<nav class="pagination" aria-label="{{ tr('Approvals') }}">
+    {% if page.has_prev %}<a href="{{ url_for('.index', state=state, page=page.prev_num, **filters) }}">{{ tr('Previous') }}</a>{% endif %}
+    {% if page.has_next %}<a href="{{ url_for('.index', state=state, page=page.next_num, **filters) }}">{{ tr('Next') }}</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

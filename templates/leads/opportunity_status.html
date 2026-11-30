@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, notice %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="opportunity-title">
+    <header><h2 id="opportunity-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="overlay-body org-fields">
+        <p>{{ lead.phone_number }}</p>
+        {% if error %}{{ notice(error, 'error') }}{% endif %}
+        <div class="field"><label for="sales-status">{{ tr('Sales status') }}</label><select id="sales-status" name="status" required>
+            <option value="">{{ tr('Select status') }}</option>{% for value, label in options %}<option value="{{ value }}">{{ tr(label) }}</option>{% endfor %}
+        </select></div>
+        </div>
+        <footer class="overlay-actions"><a class="button button--secondary" href="{{ back }}">{{ tr('Back') }}</a><button class="button button--primary" type="submit">{{ tr(title) }}</button></footer>
+    </form>
+</dialog>
+{% endblock %}

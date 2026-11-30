@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, notice, select_field %}
+{% from "tasks/parts.html" import owner %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="task-heading">
+    <header><h2 id="task-heading">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    {% if mode == 'create' and not lead %}
+    <form class="overlay-body org-fields" method="get">
+        {% for name, value in context.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <div class="field"><label for="task-search">{{ tr('Find existing customer by phone') }}</label><input id="task-search" type="search" name="q" value="{{ search }}" maxlength="64" required></div>
+        <button class="button button--secondary" type="submit">{{ tr('Search customers') }}</button>
+        {% if search and not customers %}<p>{{ tr('No matching customers. Enter at least four digits.') }}</p>{% endif %}
+        {% for customer in customers %}<a class="lead-link" href="{{ url_for('tasks.create', lead_id=customer.id, **context) }}">{{ customer.phone_number }} · {{ tr('Opportunity') if customer.converted_at else tr('Lead') }}</a>{% endfor %}
+    </form>
+    {% endif %}
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="overlay-body org-fields">
+        {% if error %}{{ notice(error, 'error') }}{% endif %}
+        {% if mode in ('create', 'edit') %}
+            {% if lead %}
+                {% if mode == 'create' %}<input type="hidden" name="lead_id" value="{{ lead.id }}">{% endif %}
+                <p>{{ tr('Customer') }} <strong>{{ lead.phone_number }}</strong> · {{ lead.assigned_user.name if lead.assigned_user else tr('Unassigned team pool') if lead.team_id else tr('Globally unassigned') }}</p>
+                {% if mode == 'create' %}<a class="lead-link" href="{{ url_for('tasks.create', **context) }}">{{ tr('Change customer or create a general task') }}</a>{% endif %}
+            {% else %}
+                <p>{{ tr('General task') }}</p>
+                {% if task and not employees %}<p>{{ tr('Assigned employee') }}: {{ task.assigned_user.name if task.assigned_user else tr('Unassigned') }}</p>{% endif %}
+                {% if employees %}
+                <div class="field"><label for="task-employee">{{ tr('Assigned employee') }}</label><select id="task-employee" name="employee_id">
+                    <option value="">{% if task %}{{ tr('Keep') }} {{ task.assigned_user.name if task.assigned_user else 'unassigned' }}{% else %}{{ tr('Assign to me') }}{% endif %}</option>
+                    {% for employee in employees %}<option value="{{ employee.id }}"{% if values.get('employee_id') == employee.id|string %} selected{% endif %}>{{ employee.name }}</option>{% endfor %}
+                </select></div>
+                {% endif %}
+            {% endif %}
+            <div class="field"><label for="task-title">{{ tr('Title') }}</label><input id="task-title" name="title" maxlength="200" value="{{ values.get('title', '') }}" required></div>
+            <div class="field"><label for="task-description">{{ tr('Description (optional)') }}</label><textarea id="task-description" name="description" rows="4">{{ values.get('description', '') }}</textarea></div>
+            {{ select_field('Priority', 'priority', priorities.items()|list, values.get('priority', 'normal')) }}
+            <div class="field"><label for="task-date">{{ tr('Due date (Cairo)') }}</label><input id="task-date" type="date" name="date" value="{{ values.get('date', '') }}" required></div>
+            <div class="field"><label for="task-time">{{ tr('Due time (Cairo)') }}</label><input id="task-time" type="time" step="any" name="time" value="{{ values.get('time', '') }}" required></div>
+        {% else %}
+            <p class="profile-text" dir="auto">{{ task.title }}</p>
+            {% if mode in ('completed', 'cancelled') %}<p>{{ tr('This records a final task status.') }}</p>{% endif %}
+        {% endif %}
+        </div>
+        <footer class="overlay-actions"><a class="button button--secondary" href="{{ back }}">{{ tr('Back') }}</a><button class="button button--primary" type="submit">{{ tr(title) }}</button></footer>
+    </form>
+</dialog>
+{% endblock %}

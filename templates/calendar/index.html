@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import booking_status, empty, icon, select_field %}
+
+{% macro card(item, track=false) %}
+    {% set booking = item.booking %}
+    <a class="calendar-card{% if track %} calendar-card--track{% endif %}{% if item.proposal %} calendar-card--proposal{% endif %}" href="{{ url_for('approvals.index', _anchor='approval-' ~ item.approval.id) if item.proposal else url_for('bookings.history_detail', activity_id=booking.id, calendar=calendar_query) if booking.legacy else url_for('bookings.detail', booking_id=booking.id, calendar=calendar_query) }}"
+       {% if track %}style="--card-left:{{ item.left }}px;--lane:{{ item.lane }};--marker:{{ item.marker }}px"{% endif %}>
+        <span class="calendar-card-heading"><time datetime="{{ item.local.isoformat() }}">{{ item.label }}</time> <span>{{ tr(booking.type|capitalize) }}</span></span>
+        <strong>{{ booking.lead.phone_number }}</strong>
+        <span class="calendar-card-meta">{% if not item.proposal %}{{ booking_status(booking.status) }}{% endif %} <small>{{ tr(sources[booking.source]) }}</small></span>
+        {% if item.approval %}<small>{{ tr('Pending Approval') }} · {{ tr(item.approval.operation|capitalize) }}</small>{% endif %}
+        {% if admin and not team_view %}<small>{{ booking.assigned_user.name if booking.assigned_user else tr('Unassigned team pool') if booking.lead.team_id else tr('Globally unclaimed') }}</small>{% endif %}
+        {% if item.past_due and not item.proposal %}<small class="calendar-past-due">{{ tr('Overdue') }}</small>{% endif %}
+    </a>
+{% endmacro %}
+
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ icon('calendar', 27) }} {{ tr(title) }}</h1><p>{{ tr('Appointment start times in Cairo') }}</p></div>
+    <a class="button button--primary" href="{{ url_for('bookings.create', calendar=calendar_query, date=settings.date) }}">{{ tr('Create action') }}</a>
+</header>
+<section class="panel calendar-controls">
+    <div class="calendar-toolbar">
+        <nav class="tabs lead-inbox-tabs" aria-label="{{ tr('Calendar views') }}">
+            {% if can_team %}<a href="{{ link(view='team') }}"{% if team_view %} aria-current="page"{% endif %}>{{ tr('Team day') }}</a>{% endif %}
+            {% for view in ('day', 'week') %}
+            <a href="{{ link(view=view, employee=settings.employee if admin else '', team=settings.team if admin else '') }}"{% if settings.view == view %} aria-current="page"{% endif %}>{{ tr('Personal ') if can_team and not admin else '' }}{{ tr(view|capitalize) }}</a>
+            {% endfor %}
+        </nav>
+        <nav class="calendar-dates" aria-label="{{ tr('Calendar date navigation') }}">
+            {% if previous %}<a class="icon-button" href="{{ previous }}" aria-label="Previous {{ 'week' if settings.view == 'week' else 'day' }}">‹</a>{% endif %}
+            <strong>{{ date_label }}</strong>
+            {% if following %}<a class="icon-button" href="{{ following }}" aria-label="Next {{ 'week' if settings.view == 'week' else 'day' }}">›</a>{% endif %}
+            <a class="button button--secondary" href="{{ link(date=today.isoformat()) }}">{{ tr('Today') }}</a>
+        </nav>
+    </div>
+    <form method="get" class="org-filters">
+        <input type="hidden" name="view" value="{{ settings.view }}">
+        <div class="field"><label for="calendar-date">{{ tr('Date') }}</label><input id="calendar-date" type="date" name="date" value="{{ settings.date }}" required></div>
+        {% if admin %}
+        <div class="field"><label for="calendar-team">{{ tr('Team') }}</label><select id="calendar-team" name="team"><option value="">{{ tr('All teams') }}</option>
+            {% for team in teams %}<option value="{{ team.id }}"{% if settings.team == team.id|string %} selected{% endif %}>{{ team.name }}</option>{% endfor %}
+        </select></div>
+        {% endif %}
+        {% if employees %}
+        <div class="field"><label for="calendar-employee">{{ tr('Employee') }}</label><select id="calendar-employee" name="employee"><option value="">{{ tr('All employees') }}</option>
+            {% for employee in employees %}<option value="{{ employee.id }}"{% if settings.employee == employee.id|string %} selected{% endif %}>{{ employee.name }}{% if not employee.is_active %} {{ tr('(inactive)') }}{% endif %}</option>{% endfor %}
+        </select></div>
+        {% endif %}
+        {{ select_field('Type', 'type', [('', 'All types'), ('call', 'Call'), ('meeting', 'Meeting'), ('message', 'Message'), ('other', 'Other')], settings.type) }}
+        {{ select_field('Source', 'source', [('', 'All sources')] + sources.items()|list, settings.source) }}
+        {{ select_field('Status', 'status', [('current', 'Scheduled and completed'), ('all', 'All statuses')] + statuses.items()|list, settings.status) }}
+        <button class="button button--secondary" type="submit">{{ tr('Apply filters') }}</button>
+    </form>
+</section>
+
+{% include "approvals/pending.html" %}
+<section class="panel calendar-panel" aria-label="{{ tr('Actions') }}">
+    {% if not count %}{{ empty('No appointments for these filters', symbol='calendar') }}{% endif %}
+    {% if team_view and rows %}
+    <div class="calendar-scroll" tabindex="0" role="region" aria-label="{{ tr('Team timeline. Scroll horizontally for later hours.') }}">
+        <div class="calendar-team" style="--track-width:{{ track_width }}px;--hour-width:{{ hour_width }}px;--card-width:{{ card_width }}px">
+            <div class="calendar-team-row calendar-axis">
+                <strong class="calendar-resource">{{ tr('Employee / pool') }}</strong>
+                <div class="calendar-track calendar-ticks">{% for hour in hours %}
+                    {% set clock = '%02d:00'|format(hour) %}
+                    <a href="{{ url_for('bookings.create', calendar=calendar_query, date=settings.date, time=clock) }}" aria-label="Create action at {{ clock }}">{{ clock }}</a>
+                {% endfor %}</div>
+            </div>
+            {% for name, detail, color, track in rows %}
+            <section class="calendar-team-row" aria-label="{{ tr(name) if color is none else name }}{% if detail %} · {{ tr(detail) if color is not none else detail }}{% endif %}">
+                <header class="calendar-resource">
+                    {% if color is not none %}<span class="calendar-owner calendar-owner--{{ color }}" aria-hidden="true">{{ name[:1] }}</span>{% endif %}
+                    <div><strong>{{ tr(name) if color is none else name }}</strong>{% if detail %}<small>{{ tr(detail) if color is not none else detail }}</small>{% endif %}</div>
+                </header>
+                <div class="calendar-track" style="--lanes:{{ track[1] }}">
+                    {% for item in track[0] %}{{ card(item, true) }}{% endfor %}
+                </div>
+            </section>
+            {% endfor %}
+        </div>
+    </div>
+    {% elif not team_view %}
+    <div class="calendar-scroll" tabindex="0" role="region" aria-label="{{ tr('Calendar hours') }}">
+        <table class="calendar-personal">
+            <thead><tr><th scope="col">{{ tr('Cairo') }}</th>
+                {% for day in days %}<th scope="col"{% if day == today %} class="calendar-today" aria-current="date"{% endif %}>
+                    {{ local_date(day, '%a, %d %b') }}{% if day == today %} <small>{{ tr('Today') }}</small>{% endif %}
+                </th>{% endfor %}
+            </tr></thead>
+            <tbody>
+            {% for hour in hours %}
+            <tr>
+                <th scope="row">{{ '%02d:00'|format(hour) }}</th>
+                {% for day in days %}
+                <td{% if day == today %} class="calendar-today"{% endif %}>
+                    {% if day == today and hour == now.hour %}<span class="calendar-now">{{ local_date(now, '%H:%M') }} {{ tr('now') }}</span>{% endif %}
+                    {% for item in appointments.get((day, hour), []) %}{{ card(item) }}{% endfor %}
+                    <a class="calendar-slot" href="{{ url_for('bookings.create', calendar=calendar_query, date=day.isoformat(), time='%02d:00'|format(hour)) }}" aria-label="Create action on {{ local_date(day, '%d %b') }} at {{ '%02d:00'|format(hour) }}">+</a>
+                </td>
+                {% endfor %}
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+    {% if team_view and rows %}<footer class="calendar-legend">{{ tr('Employee colors identify owners') }}. {{ booking_status('scheduled') }} {{ booking_status('completed') }} {{ booking_status('cancelled') }} {{ booking_status('no_show') }}</footer>{% endif %}
+</section>
+{% endblock %}

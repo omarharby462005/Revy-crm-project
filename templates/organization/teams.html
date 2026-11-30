@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import avatar, empty, icon, status, table %}
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ icon('people', 27) }} {{ tr('Teams') }}</h1><p>{{ tr('Manage teams, managers, and salesperson membership.') }}</p></div>
+    <a class="button button--primary" href="{{ url_for('organization.team_form') }}">{{ tr('Create team') }}</a>
+</header>
+<section class="panel table-panel">
+    {% call table(('Team', 'Manager', 'Members', 'Status', 'Actions'), 'Teams') %}
+    {% for team in teams %}
+        <tr class="org-row">
+            <td><a class="org-name" href="{{ url_for('organization.members', team_id=team.id) }}"><span class="team-color" style="--team-color: {{ team.color }}" aria-hidden="true"></span>{{ team.name }}</a></td>
+            <td>{{ team.manager.name }}</td><td>{{ team.members|length }}</td>
+            <td>{{ status('Active', 'success') if team.is_active else status('Inactive') }}</td>
+            <td><div class="row-actions">
+                <a href="{{ url_for('organization.members', team_id=team.id) }}">{{ tr('View members') }}<span class="sr-only"> {{ tr('of') }} {{ team.name }}</span></a>
+                <a href="{{ url_for('organization.team_form', team_id=team.id) }}">{{ tr('Edit') }}<span class="sr-only"> {{ team.name }}</span></a>
+                {% set action = 'deactivate' if team.is_active else 'reactivate' %}
+                <a href="{{ url_for('organization.team_action', team_id=team.id, action=action) }}">{{ tr(action|capitalize) }}<span class="sr-only"> {{ team.name }}</span></a>
+            </div></td>
+        </tr>
+    {% else %}
+        <tr><td colspan="5">{{ empty('No teams yet', 'Create a team and assign an available manager.', 'people') }}</td></tr>
+    {% endfor %}
+    {% endcall %}
+</section>
+{% endblock %}

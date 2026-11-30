@@ -1,0 +1,14 @@
+{% from "components/ui.html" import empty %}
+{% from "notifications/parts.html" import entries_list, read_form %}
+<div data-unread-count="{{ count }}">
+    <h2>{{ tr('Notifications') }}</h2>
+    {% if entries %}
+        {{ entries_list(entries, cairo) }}
+    {% else %}
+        {{ empty('No notifications', symbol='bell') }}
+    {% endif %}
+    <div class="notification-footer">
+        {% if count %}{{ read_form() }}{% endif %}
+        <a class="button button--secondary" href="{{ url_for('notifications.index') }}">{{ tr('View all notifications') }}</a>
+    </div>
+</div>

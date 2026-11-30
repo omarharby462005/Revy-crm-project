@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="{{ language }}"{% if language == 'ar' %} dir="rtl"{% endif %} data-theme="{{ current_user.theme if current_user.is_authenticated else 'system' }}">
+<head>
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='branding/revy-symbol.png') }}">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
+    <title>{% block title %}Revy AI CRM{% endblock %}</title>
+    {% if current_user.is_authenticated %}<script src="{{ url_for('static', filename='js/sidebar-preference.js') }}"></script>{% endif %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/crm.css') }}">
+    <script id="crm-language" type="application/json">{{ client_locale|tojson }}</script>
+    <script defer src="{{ url_for('static', filename='js/crm.js') }}"></script>
+    {% if current_user.is_authenticated %}<script defer src="{{ url_for('static', filename='js/reporting.js') }}"></script>{% endif %}
+    {% if current_user.is_authenticated %}<script defer src="{{ url_for('static', filename='js/live_updates.js') }}"></script>{% endif %}
+</head>
+<body>{% block body %}{% endblock %}</body>
+</html>

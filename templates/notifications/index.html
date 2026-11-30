@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import empty, icon, select_field %}
+{% from "notifications/parts.html" import entries_list, read_form %}
+{% block content %}
+<header class="page-heading">
+    <h1>{{ icon('bell', 27) }} {{ tr(title) }}</h1>
+    {{ read_form(view=view, kind=kind) }}
+</header>
+<section class="panel">
+    <nav class="tabs lead-inbox-tabs" aria-label="{{ tr('Notification views') }}">
+        {% for key, label in [('all', 'All'), ('unread', 'Unread')] %}
+        <a href="{{ url_for('notifications.index', view=key, type=kind) }}"{% if view == key %} aria-current="page"{% endif %}>{{ tr(label) }}</a>
+        {% endfor %}
+    </nav>
+    <form method="get" class="org-filters">
+        <input type="hidden" name="view" value="{{ view }}">
+        {% set options = [('', 'All event types')] %}
+        {% for value in types %}{% set _ = options.append((value, value|replace('_', ' ')|title)) %}{% endfor %}
+        {{ select_field('Event type', 'type', options, kind) }}
+        <button type="submit" class="button button--secondary">{{ tr('Apply filters') }}</button>
+    </form>
+    {% if entries %}{{ entries_list(entries, cairo, view, kind) }}
+    {% else %}{{ empty('No matching notifications', symbol='bell') }}{% endif %}
+    <nav class="pagination" aria-label="{{ tr('Notification pages') }}">
+        <span>{% if page.total %}{{ page.first }}–{{ page.last }} {{ tr('of') }} {{ page.total }} {{ tr('notifications') }}{% endif %}</span>
+        {% if page.has_prev %}<a class="button button--secondary" href="{{ url_for('notifications.index', page=page.prev_num, view=view, type=kind) }}">{{ tr('Previous') }}</a>{% endif %}
+        {% if page.has_next %}<a class="button button--secondary" href="{{ url_for('notifications.index', page=page.next_num, view=view, type=kind) }}">{{ tr('Next') }}</a>{% endif %}
+    </nav>
+</section>
+{% endblock %}

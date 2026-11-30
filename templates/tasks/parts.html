@@ -1,0 +1,13 @@
+{% from "components/ui.html" import status %}
+{% macro task_status(value) -%}
+{{ status(value|replace('_', ' ')|title, {'in_progress':'warning', 'completed':'success'}.get(value, 'neutral')) }}
+{%- endmacro %}
+{% macro priority(value) -%}
+{{ status(value|title, {'high':'danger', 'normal':'info'}.get(value, 'neutral')) }}
+{%- endmacro %}
+{% macro owner(task, show_team=false) -%}
+{% if task.assigned_user %}{{ task.assigned_user.name }}
+{% elif task.lead_id and task.lead.team_id %}{{ tr('Unassigned team pool') }}{% if show_team %} · {{ task.lead.team.name }}{% endif %}
+{% elif task.lead_id %}Globally unassigned
+{% else %}{{ tr('Unassigned') }}{% endif %}
+{%- endmacro %}

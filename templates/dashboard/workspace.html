@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import empty, icon %}
+{% block content %}
+<header class="page-heading"><div><h1>{{ icon(section_icon, 26) }} {{ tr(title) }}</h1></div></header>
+<section class="panel">{{ empty('This workspace is not available yet', 'Return to the overview to explore the shared layout.', section_icon) }}</section>
+{% endblock %}

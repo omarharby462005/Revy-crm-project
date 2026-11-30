@@ -1,0 +1,8 @@
+{% from "components/ui.html" import icon %}
+<form class="language-picker" method="post" action="{{ url_for('auth.change_language') }}" aria-label="{{ tr('Language') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="return_page" value="{{ return_token('language') }}">
+    {{ icon('globe', 17) }}
+    <button type="submit" name="language" value="en" lang="en" aria-label="English" aria-pressed="{{ 'true' if language == 'en' else 'false' }}">EN</button>
+    <button type="submit" name="language" value="ar" lang="ar" aria-pressed="{{ 'true' if language == 'ar' else 'false' }}">&#1593;&#1585;&#1576;&#1610;</button>
+</form>

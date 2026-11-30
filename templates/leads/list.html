@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import empty, icon, select_field, status, table %}
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ icon('inbox' if inbox else 'people', 27) }} {{ tr(title) }}</h1>
+        <p>{{ tr('Unclaimed customers') if inbox else tr('Customers with an inactive team or ineligible owner') if attention else tr('Customers in your workspace') }}</p>
+    </div>
+    {% if admin and not inbox and not attention %}
+    <div class="row-actions">
+      <a class="button button--primary" href="{{ url_for('leads.create') }}">{{ tr('Create lead') }}</a>
+      <a class="button button--secondary" href="{{ url_for('leads.owner_attention') }}">{{ tr('Owner attention') }}</a>
+    </div>
+    {% endif %}
+</header>
+<section class="panel table-panel">
+    {% if inbox %}
+    <div class="tabs lead-inbox-tabs" aria-label="{{ tr('Inbox views') }}">
+        <a href="{{ url_for('leads.inbox') }}" aria-current="page">{{ tr('Customers') }}</a>
+        <a href="{{ url_for('bookings.incoming') }}">{{ tr('AI Bookings') }}</a>
+    </div>
+    {% endif %}
+    <form method="get" class="org-filters">
+        {{ select_field('Classification', 'classification', [('', 'All customers'), ('lead', 'Leads'), ('opportunity', 'Opportunities')], filters.classification) }}
+        {% if admin and not inbox %}
+            {{ select_field('Ownership', 'ownership', [('', 'All customers'), ('unassigned', 'Unassigned')], filters.ownership) }}
+        {% endif %}
+        <div class="field"><label for="q">{{ tr('Search customers') }}</label><input id="q" name="q" type="search" value="{{ filters.q }}" placeholder="{{ tr('Phone, customer, company or description') }}"></div>
+        {{ select_field('Source', 'source', [('', 'All sources'), ('whatsapp', 'WhatsApp'), ('messenger', 'Messenger'), ('agent', 'Unknown platform')], filters.source) }}
+        {{ select_field('Interest', 'interest', [('', 'All interest'), ('Cold', 'Cold'), ('Warm', 'Warm'), ('Hot', 'Hot')], filters.interest) }}
+        {{ select_field('Sales status', 'status', [('', 'All statuses'), ('active', 'Active')] + statuses|list, filters.status) }}
+        {{ select_field('Returning', 'returning', [('', 'All customers'), ('yes', 'Returning'), ('no', 'New')], filters.returning) }}
+        {% if admin and not inbox %}
+            <div class="field"><label for="team-filter">{{ tr('Team') }}</label><select id="team-filter" name="team"><option value="">{{ tr('All teams') }}</option>{% for team in teams %}<option value="{{ team.id }}"{% if filters.team == team.id|string %} selected{% endif %}>{{ team.name }}</option>{% endfor %}</select></div>
+        {% endif %}
+        {% if manages and not inbox %}
+            <div class="field"><label for="employee-filter">{{ tr('Owner') }}</label><select id="employee-filter" name="employee"><option value="">{{ tr('All owners') }}</option><option value="pool"{% if filters.employee == 'pool' %} selected{% endif %}>{{ tr('Team pool') }}</option>{% for employee in employees %}<option value="{{ employee.id }}"{% if filters.employee == employee.id|string %} selected{% endif %}>{{ employee.name }}</option>{% endfor %}</select></div>
+        {% endif %}
+        {{ select_field('Sort by', 'sort', sort_options, filters.sort) }}
+        <button class="button button--secondary" type="submit">{{ tr('Apply filters') }}</button>
+        <a class="button button--secondary" href="{{ url_for(endpoint) }}">{{ tr('Clear') }}</a>
+    </form>
+    {% set bulk_action = 'claim' if inbox else 'assign' %}
+    {% set bulk = not attention and actions.values()|selectattr(bulk_action, 'defined')|list|length %}
+    {% if bulk %}
+    <form id="bulk-leads" class="lead-bulk" method="post" action="{{ url_for('leads.ownership', attention=false) }}" data-ownership>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="action" value="{{ 'claim' if inbox else 'assign' }}">
+        <strong>{{ tr('Bulk') }} {{ 'claim' if inbox else 'assignment' }}</strong>
+        {% if admin %}
+        <div class="field"><label class="sr-only" for="bulk-team">{{ tr('Team') }}</label><select id="bulk-team" name="team_id" data-team-picker required><option value="">{{ tr('Select team') }}</option>{% for team in teams if team.is_active %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select></div>
+        {% endif %}
+        <div class="field"><label class="sr-only" for="bulk-owner">{{ tr('Assigned employee') }}</label><select id="bulk-owner" name="employee_id" data-owner-picker><option value="">{{ tr('Team pool') }}</option>{% for employee in eligible_employees %}<option value="{{ employee.id }}" data-team="{{ employee.team_id }}">{{ employee.name }}</option>{% endfor %}</select></div>
+        <button class="button button--primary" type="submit">{{ tr('Claim selected') if inbox else tr('Assign selected') }}</button>
+    </form>
+    {% endif %}
+    {% set columns = (['Select'] if bulk else []) + ['Phone number', 'Classification', 'Source', 'Interest', 'Sales status', 'Action status', 'Owner'] + ['Converted'] + ['Last interaction', 'Actions'] %}
+    {% call table(columns, title) %}
+    {% for lead in page.items %}
+        {% set opportunity = lead.converted_at is not none %}
+        {% set score = interest_score(lead.message_count, lead.return_count) %}
+        {% set band = interest_band(score) %}
+        <tr class="org-row">
+            {% if bulk %}<td>{% if bulk_action in actions[lead.id] %}<input type="checkbox" name="lead_id" value="{{ lead.id }}" form="bulk-leads" aria-label="Select {{ lead.phone_number }}">{% endif %}</td>{% endif %}
+            <td><a class="lead-link" href="{{ url_for('leads.detail', lead_id=lead.id) }}"><bdi>{{ lead.phone_number }}</bdi></a>{% if lead.customer_name %}<div dir="auto">{{ lead.customer_name }}</div>{% endif %}{% if lead.company_name %}<div dir="auto">{{ lead.company_name }}</div>{% endif %}
+                <button type="button" class="button button--secondary lead-copy" data-copy-phone="{{ lead.phone_number }}" aria-label="Copy {{ lead.phone_number }}">{{ tr('Copy') }}</button>
+                {% if lead.description %}<small class="lead-preview" title="{{ lead.description|truncate(150) }}">{{ lead.description|truncate(42) }}</small>{% endif %}
+            </td>
+            <td>{{ status('Opportunity' if opportunity else 'Lead') }}</td>
+            <td>{{ tr(platform_label(lead.source)) }}{% if lead.return_count %}<small class="lead-preview">{{ tr('Returning') }}</small>{% endif %}</td>
+            <td>{{ status(score|string ~ '% ' ~ tr(band), {'Hot': 'danger', 'Warm': 'warning', 'Cold': 'info'}[band]) }}</td>
+            <td>
+                {% if not inbox and not attention and lead.sales_status in open_statuses and can_write(current_user, lead, lead.team) %}
+                <form class="lead-status" method="post" action="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='opportunity') if opportunity else url_for('leads.sales_status', lead_id=lead.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% if opportunity %}<input type="hidden" name="from_list" value="1">{% endif %}
+                    <label class="sr-only" for="status-{{ lead.id }}">{{ tr('Status for') }} {{ lead.phone_number }}</label>
+                    <select id="status-{{ lead.id }}" name="status">{% for value, label in statuses if value in open_statuses %}<option value="{{ value }}"{% if value == lead.sales_status %} selected{% endif %}>{{ tr(label) }}</option>{% endfor %}</select>
+                    <button type="submit" class="button button--secondary">{{ tr('Save') }}</button>
+                </form>
+                {% else %}{{ status(labels[lead.sales_status]) }}{% endif %}
+            </td>
+            <td class="opportunity-summary">{{ tr(booking_labels[lead.id]) }}</td>
+            <td>{{ lead.assigned_user.name if lead.assigned_user else tr('Team pool') if lead.team_id else tr('Shared Inbox') }}
+                {% if lead.team %}<small class="lead-preview">{{ lead.team.name }}</small>{% endif %}
+            </td>
+            <td>{% if opportunity %}<time datetime="{{ cairo(lead.converted_at).isoformat() }}">{{ local_date(cairo(lead.converted_at), '%d %b %Y') }}<small class="lead-preview">{{ local_date(cairo(lead.converted_at), '%H:%M') }} {{ tr('Cairo') }}</small></time>{% else %}&#8212;{% endif %}</td>
+            <td>{% if lead.last_message_at %}
+                <time datetime="{{ cairo(lead.last_message_at).isoformat() }}">{{ local_date(cairo(lead.last_message_at), '%d %b %Y' if opportunity else '%d %b %Y, %H:%M') }}{% if opportunity %}<small class="lead-preview">{{ local_date(cairo(lead.last_message_at), '%H:%M') }} {{ tr('Cairo') }}</small>{% endif %}</time>{% if not opportunity %}<small class="lead-preview">{{ tr('Cairo') }}</small>{% endif %}
+                {% else %}<small class="lead-preview">{{ tr('No inbound messages yet') }}</small>{% endif %}</td>
+            <td><div class="row-actions">
+                {% if attention %}{{ status('Opportunity' if lead.converted_at else 'Lead') }}{% endif %}
+                {% set writable = can_write(current_user, lead, lead.team) %}
+                {% if writable %}
+                    <a href="{{ url_for('bookings.create', lead_id=lead.id) }}">{{ tr('Create action') }}</a>
+                    <a href="{{ url_for('tasks.create', lead_id=lead.id) }}">{{ tr('Create task') }}</a>
+                {% endif %}
+                {% if opportunity and (writable or actions[lead.id] or lead.id in incoming_ids) %}
+                <details class="row-disclosure"><summary>{{ tr('More actions') }}</summary><div class="row-actions">
+                    {% if writable %}
+                        <a href="{{ url_for('leads.activity_form', lead_id=lead.id, kind='note') }}">{{ tr('Add note') }}</a>
+                        {% if lead.sales_status in open_statuses %}<a href="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='opportunity') }}">{{ tr('Update status') }}</a>{% endif %}
+                        <a href="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='close' if lead.sales_status in open_statuses else 'reopen') }}">{{ tr('Close') if lead.sales_status in open_statuses else tr('Reopen') }}</a>
+                    {% endif %}
+                    {% if lead.id in incoming_ids %}<a href="{{ url_for('bookings.incoming', q=lead.phone_number) }}">{{ tr('AI Bookings') }}</a>{% endif %}
+                {% endif %}
+                {% for action in actions[lead.id] %}
+                    {% if not attention or action != 'claim' %}
+                    <a href="{{ url_for('leads.ownership_form', lead_id=lead.id, action=action, attention=attention, opportunity=opportunity and not attention) }}">{{ tr('Place' if admin and opportunity and not inbox and action == 'claim' else action|capitalize) }}</a>
+                    {% endif %}
+                {% else %}{% if not opportunity %}<a href="{{ url_for('leads.detail', lead_id=lead.id) }}">{{ tr('View') }}</a>{% endif %}{% endfor %}
+                {% if opportunity and (writable or actions[lead.id] or lead.id in incoming_ids) %}</div></details>{% endif %}
+            </div></td>
+        </tr>
+    {% else %}<tr><td colspan="{{ columns|length }}">{{ empty('No matching customers', 'Try changing your filters.', 'people') }}</td></tr>
+    {% endfor %}
+    {% endcall %}
+    <div class="pagination">
+        <span>{% if page.total %}{{ page.first }}–{{ page.last }} {{ tr('of') }} {{ page.total }} {{ tr('records') }}{% else %}{{ tr('No records') }}{% endif %}</span>
+        {% if page.has_prev %}<a class="icon-button" href="{{ url_for(endpoint, page=page.prev_num, **filters) }}" aria-label="{{ tr('Previous page') }}">‹</a>{% endif %}
+        {% if page.pages %}<strong>{{ page.page }} / {{ page.pages }}</strong>{% endif %}
+        {% if page.has_next %}<a class="icon-button" href="{{ url_for(endpoint, page=page.next_num, **filters) }}" aria-label="{{ tr('Next page') }}">›</a>{% endif %}
+    </div>
+</section>
+<p class="sr-only" data-copy-feedback role="status"></p>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "document.html" %}
+{% from "components/ui.html" import field, icon, notice %}
+{% block title %}{{ tr("Sign in") }} · Revy AI CRM{% endblock %}
+{% block body %}
+<main class="sign-in">
+    <aside class="sign-in-brand">
+        <img class="sign-in-logo" src="{{ url_for('static', filename='branding/revy-logo.png') }}" alt="Revy AI">
+        <div class="sign-in-graphic" aria-hidden="true">
+            <div class="login-grid"></div>
+            <div class="login-emblem"><img src="{{ url_for('static', filename='branding/revy-symbol.png') }}" alt=""></div>
+            <div class="login-tile tile-top">{{ icon('people', 24) }}</div>
+            <div class="login-tile tile-right">{{ icon('chart', 27) }}</div>
+            <div class="login-tile tile-bottom">{{ icon('calendar', 25) }}</div>
+        </div>
+    </aside>
+    <section class="sign-in-workspace" aria-labelledby="login-title">
+        <div class="sign-in-panel">
+            {% include "components/language.html" %}
+            <h1 id="login-title">{{ tr('Sign in to Revy AI CRM') }}</h1>
+            <p>{{ tr('Use your work account to open your workspace.') }}</p>
+            {% if error %}{{ notice(tr(error)) }}{% endif %}
+            <form method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {{ field('Username', 'email', 'text', 'username', true) }}
+                {{ field('Password', 'password', 'password', 'current-password', true) }}
+                <button class="button button--primary" type="submit"> {{ tr("Sign in") }} {{ icon('right', 18) }}</button>
+            </form>
+        </div>
+    </section>
+</main>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import notice %}
+{% block content %}
+<header class="page-heading report-heading"><div><h1>{{ action_title }}</h1>{% if item %}<p>{{ item }}</p>{% endif %}</div></header>
+<form method="post" class="panel kpi-form report-inset">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if error %}{{ notice(error, 'error') }}{% endif %}
+  {% if description %}<p>{{ description }}</p>{% endif %}
+  {% if manual %}<label>{{ tr('Actual value') }} · {{ unit }}<input name="actual" type="number" step="any" min="0" required value="{{ actual if actual is not none else '' }}"></label>{% endif %}
+  {% if destructive %}<label class="kpi-checkbox"><input name="confirm" type="checkbox" value="{{ request.view_args.operation }}" required> {{ tr('Confirm this action') }}</label>{% endif %}
+  <div class="report-actions"><button class="button {{ 'button--danger' if destructive else 'button--primary' }}">{{ action_title }}</button>
+    <a class="button button--secondary" href="{{ url_for('kpis.index') }}">{{ tr('Cancel') }}</a></div>
+</form>
+{% endblock %}

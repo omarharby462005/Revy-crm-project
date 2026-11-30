@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import avatar, button, dialog, empty, field, icon_button, notice, pagination, search, select_field, stat, status, table %}
+{% block content %}
+<header class="page-heading"><div><h1>{{ tr(title) }}</h1><p>{{ tr('Shared controls and states.') }}</p></div></header>
+<div class="component-grid">
+    <section class="panel component-panel">
+        <h2>{{ tr('Buttons and badges') }}</h2>
+        <div class="component-row">{{ button('Primary') }}{{ button('Secondary', 'secondary') }}{{ button('Disabled', 'secondary', disabled=true) }}{{ icon_button('Open options drawer', 'settings', 'example-drawer') }}</div>
+        <div class="component-row">{{ status('Scheduled', 'info') }}{{ status('Completed', 'success') }}{{ status('Follow-up', 'warning') }}{{ status('Cancelled', 'danger') }}</div>
+    </section>
+    <section class="panel component-panel">
+        <h2>{{ tr('Inputs and filters') }}</h2>
+        <div class="component-row component-fields">{{ field('Label', 'demo-label') }}{{ select_field('Status', 'demo-status', [('all', 'All statuses'), ('scheduled', 'Scheduled')]) }}</div>
+        {{ search('Search by phone number', id='demo-search') }}
+    </section>
+    <section class="panel component-panel">
+        <h2>{{ tr('Overlays and feedback') }}</h2>
+        <div class="component-row">{{ button('Open confirmation', dialog='example-confirmation') }}{{ button('Open drawer', 'secondary', dialog='example-drawer') }}</div>
+        {{ notice('Changes saved.', 'success') }}{{ notice('Check the highlighted fields.') }}
+    </section>
+    <section class="panel component-panel">
+        <h2>{{ tr('Menus, avatars and loading') }}</h2>
+        <div class="component-row">
+            {{ avatar('Revy AI') }}
+            <details class="popover"><summary class="button button--secondary">{{ tr('Options') }}</summary><div class="popover-panel">{{ button('Open drawer', 'secondary', dialog='example-drawer') }}</div></details>
+        </div>
+        <div class="loading" role="status"><span aria-hidden="true"></span> {{ tr('Loading records') }}</div>
+    </section>
+</div>
+<section class="panel table-panel lower-panel" data-tabs>
+    <header class="panel-heading"><h2>{{ tr('Tables and tabs') }}</h2></header>
+    <div class="tabs" role="tablist" aria-label="{{ tr('Example status filters') }}">
+        <button type="button" role="tab" id="all-tab" aria-controls="all-panel" aria-selected="true">{{ tr('All') }}</button>
+        <button type="button" role="tab" id="active-tab" aria-controls="active-panel" aria-selected="false" tabindex="-1">{{ tr('Active') }}</button>
+    </div>
+    {% for key in ('all', 'active') %}
+    <div role="tabpanel" id="{{ key }}-panel" aria-labelledby="{{ key }}-tab" tabindex="0"{% if key != 'all' %} hidden{% endif %}>
+        {% call table(('Phone number', 'Source', 'Status', 'Last interaction'), 'Example empty table') %}
+        <tr><td colspan="4">{{ empty('No ' ~ ('active ' if key == 'active' else '') ~ 'records to display') }}</td></tr>
+        {% endcall %}
+        {{ pagination() }}
+    </div>
+    {% endfor %}
+</section>
+{% call dialog('example-confirmation', 'Confirm action') %}
+<div class="overlay-body"><p>{{ tr('This is an example confirmation. No records will change.') }}</p></div>
+<form method="dialog" class="overlay-actions"><button class="button button--secondary" autofocus>{{ tr('Cancel') }}</button><button class="button button--primary">{{ tr('Confirm') }}</button></form>
+{% endcall %}
+{% call dialog('example-drawer', 'Record details', true) %}
+<div class="overlay-body">{{ empty('No record selected', 'Record details will appear in this panel.') }}</div>
+{% endcall %}
+{% endblock %}

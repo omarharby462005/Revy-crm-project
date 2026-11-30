@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import notice %}
+{% block content %}
+<header class="page-heading"><div><h1>{{ tr(title) }}</h1></div></header>
+<section class="panel component-panel">
+    {{ notice(message) }}
+    <div><a class="button button--primary" href="{{ back }}">{{ tr('Return to list') }}</a></div>
+</section>
+{% endblock %}

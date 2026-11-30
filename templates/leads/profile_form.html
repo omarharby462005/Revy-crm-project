@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, notice %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay{% if not deleting %} drawer{% endif %}" aria-labelledby="profile-form-title">
+    <header><h2 id="profile-form-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="overlay-body org-fields">
+            <p class="org-detail">{{ lead.phone_number }}</p>
+            {% if error %}{{ notice(error) }}{% endif %}
+            {% if deleting %}
+                <p>{{ tr('Remove this') }} {{ kind }} {{ tr('from the profile? Its historical record will be retained') }}.</p>
+            {% else %}
+                {% if kind == 'description' %}
+                <div class="field"><label for="customer-name">{{ tr('Customer name') }}</label><input id="customer-name" name="customer_name" dir="auto" maxlength="150" value="{{ values.get('customer_name', '') }}"></div>
+                <div class="field"><label for="company-name">{{ tr('Company name') }}</label><input id="company-name" name="company_name" dir="auto" maxlength="150" value="{{ values.get('company_name', '') }}"></div>
+                {% endif %}
+                {% if kind == 'procedure' %}
+                <div class="field"><label for="procedure-type">{{ tr('Procedure type') }}</label><select id="procedure-type" name="type" required>
+                    {% for type in procedures %}<option value="{{ type }}"{% if values.get('type') == type %} selected{% endif %}>{{ type|replace('_', ' ')|title }}</option>{% endfor %}
+                </select></div>
+                <div class="field"><label for="occurred-at">{{ tr('Occurrence date and time (Cairo)') }}</label><input id="occurred-at" type="datetime-local" name="occurred_at" step="1" value="{{ values.get('occurred_at', '') }}" required></div>
+                {% endif %}
+                <div class="field"><label for="profile-description">{{ tr('Note') if kind == 'note' else tr('Description') }}</label><textarea id="profile-description" name="description" dir="auto" rows="7"{% if kind != 'description' %} required{% endif %}>{{ values.get('description') or '' }}</textarea></div>
+                {% if kind == 'procedure' %}<div class="field"><label for="outcome">{{ tr('Outcome (optional)') }}</label><input id="outcome" name="outcome" maxlength="150" value="{{ values.get('outcome', '') }}"></div>{% endif %}
+            {% endif %}
+        </div>
+        <div class="overlay-actions"><a class="button button--secondary" href="{{ back }}">{{ tr('Cancel') }}</a><button type="submit" class="button button--primary">{{ title if deleting else tr('Save') }}</button></div>
+    </form>
+</dialog>
+{% endblock %}

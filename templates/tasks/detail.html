@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, status %}
+{% from "leads/profile_parts.html" import timestamp %}
+{% from "tasks/parts.html" import owner, priority, task_status %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="task-heading">
+    <header><h2 id="task-heading">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <div class="overlay-body org-fields">
+        <h3 class="profile-text" dir="auto">{{ task.title }}</h3>
+        {% if task.description %}<p class="profile-text" dir="auto">{{ task.description }}</p>{% endif %}
+        <dl class="profile-facts">
+            <dt>{{ tr('Customer') }}</dt><dd>{% if profile %}<a class="lead-link" href="{{ url_for('leads.detail', lead_id=task.lead_id, section='tasks') }}">{{ task.lead.phone_number }}</a>
+            {% elif task.lead_id %}{{ tr('Customer task') }}{% else %}{{ tr('General task') }}{% endif %}</dd>
+            <dt>{{ tr('Assigned employee') }}</dt><dd>{{ owner(task, current_user.role == 'admin') }}</dd>
+            <dt>{{ tr('Original creator') }}</dt><dd>{{ task.creator.name }}</dd>
+            <dt>{{ tr('Priority') }}</dt><dd>{{ priority(task.priority) }}</dd>
+            <dt>{{ tr('Status') }}</dt><dd>{{ task_status(task.status) }}</dd>
+            <dt>{{ tr('Due (Cairo)') }}</dt><dd>{{ timestamp(task.due_at, cairo) }}{% if task.status in active and task.due_at < now %} {{ status('Overdue', 'danger') }}{% endif %}</dd>
+            <dt>{{ tr('Created (Cairo)') }}</dt><dd>{{ timestamp(task.created_at, cairo) }}</dd>
+            {% if task.completed_at %}<dt>{{ tr('Completed (Cairo)') }}</dt><dd>{{ timestamp(task.completed_at, cairo) }}</dd>{% endif %}
+        </dl>
+        {% if actions %}
+        <footer class="row-actions">
+            <a class="button button--secondary" href="{{ url_for('tasks.mutate', task_id=task.id, action='edit', **context) }}">{{ tr('Edit') }}</a>
+            {% for action, label in actions.items() %}
+            <a class="button button--secondary" href="{{ url_for('tasks.mutate', task_id=task.id, action=action, **context) }}">{{ tr(label) }}</a>
+            {% endfor %}
+        </footer>
+        {% endif %}
+    </div>
+</dialog>
+{% endblock %}

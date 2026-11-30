@@ -1,0 +1,75 @@
+{% extends "document.html" %}
+{% from "components/ui.html" import avatar, brand, icon, notice, search %}
+{% block title %}{{ tr(title) }} · Revy AI CRM{% endblock %}
+{% block body %}
+{% if not live_fragment %}
+<a class="skip-link" href="#main-content">{{ tr('Skip to main content') }}</a>
+<div class="app">
+    <aside class="sidebar" id="sidebar" aria-label="{{ tr('Workspace sidebar') }}">
+        <a class="brand sidebar-brand" href="{{ url_for('dashboard.index') }}" aria-label="{{ tr('Revy AI CRM home') }}">{{ brand() }}</a>
+        <button class="icon-button mobile-close" type="button" data-sidebar-close aria-label="{{ tr('Close navigation') }}">{{ icon('close') }}</button>
+        <nav aria-label="{{ tr('Workspace') }}" class="sidebar-nav">
+            {% for key, label, symbol in navigation %}
+            <a class="nav-item" href="{{ url_for('dashboard.index') if key == 'overview' else url_for('approvals.index') if key == 'approvals' else url_for('agent.monitor') if key == 'integration' else url_for('dashboard.workspace', section=key) }}"
+               aria-label="{{ tr(label) }}"{% if section == key %} aria-current="page"{% endif %}>
+                {{ icon(symbol, 19) }}<span>{{ tr(label) }}{% if key == 'approvals' and pending_approval_count %} <small>({{ pending_approval_count }})</small>{% endif %}</span>
+            </a>
+            {% endfor %}
+        </nav>
+        <div class="sidebar-footer"><img class="workspace-mark" src="{{ url_for('static', filename='branding/revy-symbol.png') }}" alt=""><div><strong>Revy AI</strong><small>{{ tr('CRM workspace') }}</small></div></div>
+    </aside>
+    <button class="mobile-scrim" type="button" data-sidebar-close aria-label="{{ tr('Close navigation') }}"></button>
+    <div class="app-main">
+        <header class="topbar">
+            <button type="button" class="icon-button tooltip" id="sidebar-toggle" data-tooltip="{{ tr('Toggle navigation') }}" aria-label="{{ tr('Toggle navigation') }}" aria-controls="sidebar">{{ icon('menu') }}</button>
+            {{ search(tr('Search by phone number'), true) }}
+            <div class="topbar-actions">
+                {% include "components/language.html" %}
+                <details class="popover" data-notification-menu data-updates="{{ url_for('notifications.updates') }}"
+                         data-due="{{ url_for('notifications.due') }}" data-csrf="{{ csrf_token() }}"
+                         data-home="{{ url_for('dashboard.index') }}" data-login="{{ url_for('auth.login') }}">
+                    <summary class="icon-button tooltip" aria-label="{{ tr('Notifications') }}" data-tooltip="{{ tr('Notifications') }}">{{ icon('bell') }}
+                        <span class="notification-count" data-unread-badge hidden></span>
+                    </summary>
+                    <div class="popover-panel notification-panel" data-bell-panel>{{ notification_bell() }}</div>
+                </details>
+                <details class="popover">
+                    <summary class="icon-button tooltip" aria-label="{{ tr('Theme') }}" data-tooltip="{{ tr('Theme') }}">{{ icon('theme') }}</summary>
+                    <div class="popover-panel"><h2>{{ tr('Appearance') }}</h2>
+                        <form class="menu-list" method="post" action="{{ url_for('dashboard.change_theme') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="section" value="{{ section }}">
+                            {% for mode in ('light', 'dark', 'system') %}
+                            <button class="menu-item" name="theme" value="{{ mode }}" type="submit" aria-pressed="{{ 'true' if current_user.theme == mode else 'false' }}">{{ tr(mode|capitalize) }}{% if current_user.theme == mode %}{{ icon('check', 17) }}{% endif %}</button>
+                            {% endfor %}
+                        </form>
+                    </div>
+                </details>
+                <details class="popover account">
+                    <summary class="account-toggle" aria-label="{{ tr('Account menu') }}">{{ avatar(current_user.name) }}<span class="account-label"><strong>{{ current_user.name }}</strong><small>{{ tr(role_label) }}</small></span>{{ icon('down', 16) }}</summary>
+                    <div class="popover-panel">
+                        <p class="account-info">{{ tr('Signed in as') }} {{ current_user.name }} ({{ current_user.role }}).</p>
+                        <form method="post" action="{{ url_for('auth.logout') }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="menu-item">{{ icon('logout', 17) }} {{ tr('Sign out') }}</button>
+                        </form>
+                    </div>
+                </details>
+            </div>
+        </header>
+        <main class="workspace" id="main-content" tabindex="-1">
+            {% for category, message in get_flashed_messages(with_categories=true) %}
+            <div class="workspace-feedback">{{ notice(message, category) }}</div>
+            {% endfor %}
+            {% if section != 'overview' %}
+            <nav class="breadcrumbs" aria-label="{{ tr('Breadcrumb') }}"><a href="{{ url_for('dashboard.index') }}">{{ tr(navigation[0][1]) }}</a>{{ icon('right', 14) }}<span aria-current="page">{{ tr(title) }}</span></nav>
+            {% endif %}
+            <p class="live-status" data-live-status role="status" hidden>{{ tr('Updates available. Finish your current work to refresh.') }}</p>
+{% endif %}
+            <div{% if live %} data-live-content data-workspace-grant="{{ workspace_grant }}"{% if statistics %} data-statistics{% endif %}{% if live_record %} data-live-record{% endif %}{% endif %}>{% block content %}{% endblock %}</div>
+{% if not live_fragment %}
+        </main>
+    </div>
+</div>
+{% endif %}
+{% endblock %}

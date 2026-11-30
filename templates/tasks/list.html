@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import empty, icon, select_field, status, table %}
+{% from "leads/profile_parts.html" import timestamp %}
+{% from "tasks/parts.html" import owner, priority, task_status %}
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ icon('check', 27) }} {{ tr(title) }}</h1><p>{{ tr('Internal work and customer follow-ups') }}</p></div>
+    <a class="button button--primary" href="{{ url_for('tasks.create', filters=context) }}">{{ tr('Create task') }}</a>
+</header>
+<section class="panel table-panel">
+    <nav class="tabs lead-inbox-tabs" aria-label="{{ tr('Task views') }}">
+        {% for key, label in views.items() %}
+        <a href="{{ url_for('tasks.index', **tab_filters[key]) }}"{% if filters.view == key %} aria-current="page"{% endif %}>{{ tr(label) }}</a>
+        {% endfor %}
+    </nav>
+    <form method="get" class="org-filters task-filters">
+        <input type="hidden" name="view" value="{{ filters.view }}">
+        <div class="field"><label for="q">{{ tr('Search tasks') }}</label><input id="q" name="q" type="search" value="{{ filters.q }}" placeholder="{{ tr('Title or customer phone') }}"></div>
+        {{ select_field('Status', 'status', [('', 'All statuses')] + statuses.items()|list, filters.status) }}
+        {{ select_field('Priority', 'priority', [('', 'All priorities')] + priorities.items()|list, filters.priority) }}
+        {{ select_field('Category', 'category', [('', 'All categories'), ('general', 'General'), ('customer', 'Customer-related')], filters.category) }}
+        <div class="field"><label for="from_date">{{ tr('Due from (Cairo)') }}</label><input id="from_date" name="from_date" type="date" value="{{ filters.from_date }}"></div>
+        <div class="field"><label for="to_date">{{ tr('Due through (Cairo)') }}</label><input id="to_date" name="to_date" type="date" value="{{ filters.to_date }}"></div>
+        {% if manages %}
+        <div class="field"><label for="employee">{{ tr('Employee') }}</label><select id="employee" name="employee">
+            <option value="">{{ tr('All employees') }}</option><option value="unassigned"{% if filters.employee == 'unassigned' %} selected{% endif %}>{{ tr('Unassigned') }}</option>
+            {% for employee in employees %}<option value="{{ employee.id }}"{% if filters.employee == employee.id|string %} selected{% endif %}>{{ employee.name }}</option>{% endfor %}
+        </select></div>
+        {% endif %}
+        {% if teams %}
+        <div class="field"><label for="team">{{ tr('Team') }}</label><select id="team" name="team"><option value="">{{ tr('All teams') }}</option>
+            {% for team in teams %}<option value="{{ team.id }}"{% if filters.team == team.id|string %} selected{% endif %}>{{ team.name }}</option>{% endfor %}
+        </select></div>
+        {% endif %}
+        {{ select_field('Sort by', 'sort', sorts.items()|list, filters.sort) }}
+        <button type="submit" class="button button--secondary">{{ tr('Apply filters') }}</button>
+        <a class="button button--secondary" href="{{ url_for('tasks.index', view=filters.view) }}">{{ tr('Clear') }}</a>
+    </form>
+    {% if error %}<p role="alert" class="booking-error">{{ tr(error) }}</p>{% endif %}
+    {% set columns = ['Task', 'Customer'] + (['Assigned employee'] if manages else []) + ['Priority', 'Due (Cairo)', 'Status', 'Actions'] %}
+    {% call table(columns, title) %}
+    {% for task in page.items %}
+    <tr class="org-row">
+        <td><a class="lead-link task-title" href="{{ url_for('tasks.detail', task_id=task.id, filters=context) }}">{{ task.title }}</a></td>
+        <td>{% if task.lead_id in visible %}<a class="lead-link" href="{{ url_for('leads.detail', lead_id=task.lead_id, section='tasks') }}">{{ task.lead.phone_number }}</a>
+            {% elif task.lead_id %}{{ tr('Customer task') }}{% else %}{{ tr('General task') }}{% endif %}</td>
+        {% if manages %}<td>{{ owner(task, current_user.role == 'admin') }}</td>{% endif %}
+        <td>{{ priority(task.priority) }}</td>
+        <td>{{ timestamp(task.due_at, cairo) }}{% if task.status in active and task.due_at < now %}<small class="lead-preview">{{ status('Overdue', 'danger') }}</small>{% endif %}</td>
+        <td>{{ task_status(task.status) }}</td>
+        <td><div class="row-actions">
+            <a href="{{ url_for('tasks.detail', task_id=task.id, filters=context) }}">{{ tr('Details') }}</a>
+            {% if task.id in actions %}
+            <details class="row-disclosure"><summary>{{ tr('Actions') }}<span class="sr-only"> {{ tr('for') }} {{ task.title }}</span></summary>
+                <div class="row-actions task-quick-actions">
+                    <a href="{{ url_for('tasks.mutate', task_id=task.id, action='edit', filters=context) }}">{{ tr('Edit') }}</a>
+                    {% for action, label in actions[task.id].items() %}
+                    <a href="{{ url_for('tasks.mutate', task_id=task.id, action=action, filters=context) }}">{{ tr(label) }}</a>
+                    {% endfor %}
+                </div>
+            </details>
+            {% endif %}
+        </div></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="{{ columns|length }}">{{ empty('No matching tasks', 'Try changing your filters.', 'check') }}</td></tr>
+    {% endfor %}
+    {% endcall %}
+    <nav class="pagination" aria-label="{{ tr('Task pages') }}">
+        <span>{% if page.total %}{{ page.first }}–{{ page.last }} {{ tr('of') }} {{ page.total }} {{ tr('tasks') }}{% else %}{{ tr('No tasks') }}{% endif %}</span>
+        {% if page.has_prev %}<a class="button button--secondary" href="{{ url_for('tasks.index', page=page.prev_num, **filters) }}">{{ tr('Previous') }}</a>{% endif %}
+        {% if page.has_next %}<a class="button button--secondary" href="{{ url_for('tasks.index', page=page.next_num, **filters) }}">{{ tr('Next') }}</a>{% endif %}
+    </nav>
+</section>
+{% endblock %}

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import avatar, empty, icon, select_field, status, table %}
+{% from "organization/parts.html" import page_controls, employee_cells %}
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ icon('person', 27) }} {{ tr('Employees') }}</h1><p>{{ tr('Manage manager and salesperson accounts.') }}</p></div>
+    <a class="button button--primary" href="{{ url_for('organization.employee_form') }}">{{ tr('Create employee') }}</a>
+</header>
+<section class="panel table-panel">
+    <form method="get" class="org-filters">
+        <div class="field"><label for="q">{{ tr('Search employees') }}</label><input id="q" name="q" type="search" value="{{ filters.q }}" placeholder="{{ tr('Name or username') }}"></div>
+        {{ select_field('Role', 'role', [('', 'All roles')] + role_options|list, filters.role) }}
+        {{ select_field('Team', 'team', team_options, filters.team, record_names=true) }}
+        {{ select_field('Status', 'status', [('', 'All statuses'), ('active', 'Active'), ('inactive', 'Inactive')], filters.status) }}
+        {{ select_field('Sort by', 'sort', sort_options, filters.sort) }}
+        <button class="button button--secondary" type="submit">{{ tr('Apply filters') }}</button>
+        {% if filters.q or filters.role or filters.team or filters.status or filters.sort != 'name' %}
+        <a class="button button--secondary" href="{{ url_for('organization.employees') }}">{{ tr('Clear') }}</a>
+        {% endif %}
+    </form>
+    {% call table(('Employee', 'Username', 'Role', 'Team', 'Status', 'Actions'), 'Employees') %}
+        {% for employee in page.items %}
+        <tr class="org-row">
+            {{ employee_cells(employee, true) }}
+            <td><div class="row-actions">
+                <a href="{{ url_for('organization.employee_form', employee_id=employee.id) }}">{{ tr('Edit') }}<span class="sr-only"> {{ employee.name }}</span></a>
+                <a href="{{ url_for('organization.employee_action', employee_id=employee.id, action='password') }}">{{ tr('Reset password') }}<span class="sr-only"> {{ tr('for') }} {{ employee.name }}</span></a>
+                {% set action = 'deactivate' if employee.is_active else 'reactivate' %}
+                <a href="{{ url_for('organization.employee_action', employee_id=employee.id, action=action) }}">{{ tr(action|capitalize) }}<span class="sr-only"> {{ employee.name }}</span></a>
+            </div></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="6">{{ empty('No employees match these filters', 'Change the filters or create an employee.', 'person') }}</td></tr>
+        {% endfor %}
+    {% endcall %}
+    {{ page_controls(page, 'organization.employees', filters) }}
+</section>
+{% endblock %}

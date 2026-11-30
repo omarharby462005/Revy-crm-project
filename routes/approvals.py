@@ -1,0 +1,135 @@
+from datetime import date, datetime, timedelta
+
+from flask import Blueprint, abort, redirect, request, url_for
+from flask_login import current_user
+from sqlalchemy.orm import selectinload
+
+from extensions import db
+from models import ActionApproval, Booking, Lead, Team, User
+from routes.dashboard import render_workspace
+from routes.leads import _save
+from services.action_approval import approval_query, decide, effective_state
+from services.action_queries import customer_search
+from utils.datetime_utils import cairo_day_start, from_utc_storage
+from utils.localization import localized_date
+from models.base import utc_storage_now
+from utils.permissions import can_edit_lead_profile, can_mutate_locked_booking, require_roles, scoped_query
+from utils.return_context import return_url
+
+
+approvals = Blueprint("approvals", __name__)
+
+
+@approvals.app_template_filter("approval_time")
+def approval_time(value):
+    return localized_date(from_utc_storage(datetime.fromisoformat(value)), "%d %b %Y, %H:%M")
+
+
+def may_resubmit(row, actor, pending):
+    if actor.role != "salesperson" or row.state != "denied" or row.requester_id != actor.id:
+        return False
+    if not can_edit_lead_profile(actor, row.lead, actor.team):
+        return False
+    start = row.proposal.get("start_at")
+    if row.operation in ("schedule", "reschedule") and (not start or datetime.fromisoformat(start) <= utc_storage_now()):
+        return False
+    if row.operation in ("schedule", "record"):
+        return True
+    return (row.booking_id not in pending and row.booking is not None
+            and can_mutate_locked_booking(actor, row.lead, row.booking, row.operation)
+            and all(row.original.get(key) == value for key, value in effective_state(row.booking).items())
+            and (row.operation not in ("completed", "no_show") or row.booking.start_at <= utc_storage_now()))
+
+
+@approvals.get("/workspace/approvals/<int:request_id>/resubmit")
+@require_roles("salesperson")
+def resubmit(request_id):
+    row = db.session.scalar(approval_query(current_user).where(ActionApproval.id == request_id))
+    if row is None:
+        abort(404)
+    pending = db.session.scalar(db.select(ActionApproval.pending_booking_id).where(
+        ActionApproval.pending_booking_id == row.booking_id)) if row.booking_id else None
+    if not may_resubmit(row, current_user, {pending}):
+        abort(404)
+    origin = request.args.get("origin")
+    params = {"retry": row.id, "origin": origin}
+    if row.operation in ("schedule", "record"):
+        return redirect(url_for("bookings.create", lead_id=row.lead_id, **params))
+    return redirect(url_for("bookings.lifecycle", booking_id=row.booking_id, operation=row.operation, **params))
+
+
+@approvals.get("/workspace/approvals")
+@require_roles("admin", "manager", "salesperson")
+def index():
+    state = request.args.get("state", "pending")
+    if state not in ("pending", "approved", "denied", "all"):
+        abort(400)
+    query = approval_query(current_user)
+    options = {}
+    if current_user.role == "manager":
+        people = scoped_query(current_user, User).where(User.team_id == current_user.team_id)
+        options["employee"] = people
+    elif current_user.role == "admin":
+        options = {"employee": db.select(User).where(User.role.in_(("salesperson", "manager"))),
+                   "team": db.select(Team), "manager": db.select(User).where(User.role == "manager")}
+    choices_by_filter = {
+        key: [(str(row.id), row.name) for row in db.session.scalars(statement.order_by(
+            (Team if key == "team" else User).name, (Team if key == "team" else User).id))]
+        for key, statement in options.items()
+    }
+    filters = {key: request.args.get(key, "").strip() for key in
+               ("q", "operation", "kind", "employee", "team", "manager", "from_date", "to_date")}
+    if filters["q"]:
+        query = query.where(customer_search(filters["q"][:150]))
+    for key, choices, column in (
+        ("operation", ("schedule", "record", "reschedule", "cancelled", "completed", "no_show"), ActionApproval.operation),
+        ("kind", ("call", "meeting", "message", "other"), ActionApproval.proposal["kind"].as_string()),
+    ):
+        if filters[key]:
+            if filters[key] not in choices:
+                abort(400)
+            query = query.where(column == filters[key])
+    for key, column in (("employee", ActionApproval.requester_id), ("team", Lead.team_id),
+                        ("manager", Team.manager_id)):
+        if filters[key]:
+            value = filters[key]
+            if value not in {choice[0] for choice in choices_by_filter.get(key, ())}:
+                abort(400)
+            predicate = column == int(value)
+            query = query.where(Lead.team.has(predicate) if key == "manager" else predicate)
+    try:
+        if filters["from_date"]:
+            query = query.where(ActionApproval.submitted_at >= cairo_day_start(date.fromisoformat(filters["from_date"])))
+        if filters["to_date"]:
+            query = query.where(ActionApproval.submitted_at < cairo_day_start(
+                date.fromisoformat(filters["to_date"]) + timedelta(days=1)))
+    except (ValueError, OverflowError):
+        abort(400)
+    if state in ("pending", "approved", "denied"):
+        query = query.where(ActionApproval.state == state)
+    page = db.paginate(query.options(selectinload(ActionApproval.lead), selectinload(ActionApproval.requester),
+                                     selectinload(ActionApproval.booking))
+                       .order_by(ActionApproval.submitted_at.desc(), ActionApproval.id.desc()),
+                       per_page=20, max_per_page=20)
+    reviewer_ids = {decision["reviewer"] for row in page.items for decision in row.decisions}
+    reviewers = dict(db.session.execute(db.select(User.id, User.name).where(User.id.in_(reviewer_ids))).all())
+    visible_bookings = set(db.session.scalars(scoped_query(current_user, Booking).with_only_columns(Booking.id)
+                         .where(Booking.id.in_([row.booking_id for row in page.items if row.booking_id]))))
+    pending = set(db.session.scalars(db.select(ActionApproval.pending_booking_id).where(
+        ActionApproval.pending_booking_id.in_([row.booking_id for row in page.items if row.booking_id]))))
+    retry_ids = {row.id for row in page.items if may_resubmit(row, current_user, pending)}
+    return render_workspace("approvals/index.html", "approvals",
+                            "My Approvals" if current_user.role == "salesperson" else "Approvals", state=state, page=page,
+                            filters=filters, reviewers=reviewers, visible_bookings=visible_bookings,
+                            filter_choices=choices_by_filter, retry_ids=retry_ids,
+                            cairo=from_utc_storage,
+                            authorization_records=[("leads", row.lead_id) for row in page.items]
+                            + [("bookings", key) for key in visible_bookings])
+
+
+@approvals.post("/workspace/approvals/<int:request_id>/decision")
+@require_roles("admin", "manager")
+def decision(request_id):
+    return _save(lambda: decide(current_user.id, request_id, request.form.get("decision"),
+                                request.form.get("note", ""), override=request.form.get("override") == "1"),
+                 return_url("action", request.form.get("origin")) or url_for(".index"), section="approvals")

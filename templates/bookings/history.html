@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, booking_status %}
+{% from "leads/profile_parts.html" import timestamp %}
+{% block content %}
+<dialog open class="overlay drawer" data-organization-dialog data-return-to="{{ back }}">
+    <header><h2>{{ tr('Action details') }}</h2><a href="{{ back }}" class="icon-button" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <div class="overlay-body">
+        <dl class="record-info">
+            <dt>{{ tr('Customer') }}</dt><dd>{{ lead.phone_number }}</dd>
+            <dt>{{ tr('Acquisition source') }}</dt><dd>{{ tr(platform_label(lead.source)) }}</dd>
+            <dt>{{ tr('Action type') }}</dt><dd>{{ tr(action_type|capitalize) }}</dd>
+            <dt>{{ tr('Status') }}</dt><dd>{{ booking_status('completed') }}</dd>
+            <dt>{{ tr('Occurrence (Cairo)') }}</dt><dd>{{ timestamp(record.occurred_at, cairo) }}</dd>
+            <dt>{{ tr('Recorded by') }}</dt><dd>{{ record.user.name if record.user else tr('Unknown employee') }}</dd>
+        </dl>
+        {% if record.description %}<p class="profile-text" dir="auto">{{ record.description }}</p>{% endif %}
+        {% if record.outcome %}<p class="profile-text" dir="auto">{{ record.outcome }}</p>{% endif %}
+        <a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=lead.id, section='actions') }}">{{ tr('Customer profile') }}</a>
+    </div>
+</dialog>
+{% endblock %}

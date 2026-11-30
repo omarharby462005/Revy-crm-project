@@ -1,0 +1,14 @@
+{% extends "document.html" %}
+{% from "components/ui.html" import brand, icon %}
+{% block title %}{{ tr(title) }} · Revy AI CRM{% endblock %}
+{% block body %}
+<main class="error-page">
+    <section class="panel error-panel">
+        <a class="brand error-brand" href="{{ url_for('dashboard.index') }}">{{ brand() }}</a>
+        <span class="empty-icon">{{ icon('info', 24) }}</span>
+        <p class="error-code">{{ code }}</p>
+        <h1>{{ tr(title) }}</h1><p>{{ tr(message) }}</p>
+        <a class="button button--primary" href="{{ url_for('dashboard.index') }}">{{ tr('Return to workspace') }}</a>
+    </section>
+</main>
+{% endblock %}

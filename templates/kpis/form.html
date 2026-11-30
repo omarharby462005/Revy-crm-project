@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import notice %}
+{% block content %}
+<header class="page-heading report-heading"><div><h1>{{ tr('Edit KPI') if assignment else tr('New KPI') }}</h1>
+  <p>{{ tr('Update the selected configuration') if assignment else tr('Assign a measurable target') }}</p></div>
+  <a class="button button--secondary" href="{{ url_for('kpis.index') }}">{{ tr('Back to assignments') }}</a>
+</header>
+{% if assignment %}
+<nav class="report-actions kpi-mode" aria-label="{{ tr('Edit scope') }}">
+  {% for key, text in modes.items() %}<a class="button {{ 'button--primary' if values.mode == key else 'button--secondary' }}"
+    href="{{ url_for('kpis.edit', kpi_id=assignment.id, mode=key) }}"{% if values.mode == key %} aria-current="page"{% endif %}>{{ text }}</a>{% endfor %}
+</nav>
+{% endif %}
+<form method="post" class="panel kpi-form report-inset" data-kpi-form data-fixed-kind="{{ assignment.recipient_kind if assignment else '' }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  {% if error %}{{ notice(error, 'error') }}{% endif %}
+  {% if assignment %}
+    <input type="hidden" name="mode" value="{{ values.mode }}">
+    <p class="kpi-context">{{ {
+      'current':'Only the unfinalized current period changes.',
+      'future':'Only periods generated after this edit use the updated configuration.',
+      'both':'The current period and periods generated after this edit use the updated configuration.'
+    }[values.mode] }}</p>
+  {% endif %}
+  <div class="kpi-form-grid">
+    <label class="kpi-span">{{ tr('KPI name') }}<input name="name" maxlength="150" required value="{{ values.name|default('') }}"></label>
+    <label class="kpi-span"><span>{{ tr('Description') }} <span class="report-note">{{ tr('(optional)') }}</span></span><textarea name="description" rows="3" maxlength="4000">{{ values.description or '' }}</textarea></label>
+    {% if not assignment %}
+    <label>{{ tr('Recipient type') }}<select name="kind" data-kpi-kind>
+      {% for key in recipients %}<option value="{{ key }}"{% if values.kind == key %} selected{% endif %}>{{ tr(key|capitalize) }}</option>{% endfor %}
+    </select></label>
+    <label>{{ tr('Recipients') }}<select name="recipients" multiple size="4" required data-kpi-recipients>
+      {% for group, choices in recipients.items() %}{% for key, name in choices %}
+      <option value="{{ key }}" data-kind="{{ group }}"{% if values.kind == group and values.getlist is defined and key|string in values.getlist('recipients') %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}{% endfor %}
+    </select><small>{{ tr('Choose one or more recipients. On desktop use Ctrl or Command to select multiple options. On mobile tap the options in the selection list. Each choice creates an independent assignment.') }}</small></label>
+    {% endif %}
+    <label>{{ tr('Measurement') }}<select name="measurement_type" data-kpi-measurement>
+      {% for key in ('automatic','manual') %}<option value="{{ key }}"{% if values.measurement_type == key %} selected{% endif %}>{{ tr(key|capitalize) }}</option>{% endfor %}
+    </select></label>
+    <label data-kpi-automatic>{{ tr('Automatic metric') }}<select name="metric_key" data-kpi-metric aria-describedby="metric-definition">
+      <option value="">{{ tr('Select a metric') }}</option>
+      {% for key, metric in catalog.items() %}
+      <option value="{{ key }}" data-scopes="{{ metric.scopes|join(' ') }}" data-unit="{{ metric.unit }}" data-comparisons="{{ metric.comparisons|join(' ') }}"
+              data-definition="{{ metric.definition }}{% if metric.sample %} {{ tr('Sample') }}: {{ metric.sample }}.{% endif %}"{% if values.metric_key == key %} selected{% endif %}>{{ metric.label }}</option>
+      {% endfor %}
+    </select><small id="metric-definition"></small></label>
+    <label>{{ tr('Unit') }}<select name="unit" data-kpi-unit>
+      {% for key, name in [('count','Count'), ('percent','Percent'), ('seconds','Seconds')] %}<option value="{{ key }}"{% if values.unit == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></label>
+    <label>{{ tr('Comparison') }}<select name="comparison_operator" data-kpi-comparison>
+      <option value="gte"{% if values.comparison_operator == 'gte' %} selected{% endif %}>{{ tr('At least ≥') }}</option>
+      <option value="lte"{% if values.comparison_operator == 'lte' %} selected{% endif %}>{{ tr('At most ≤') }}</option>
+    </select></label>
+    <label>{{ tr('Target') }}<input name="target_value" type="number" min="0" step="any" required value="{{ values.target_value|default('') }}"></label>
+    {% if not assignment %}
+    <label>{{ tr('Start date · Cairo') }}<input name="start_date" type="date" required value="{{ values.start_date|default('') }}"></label>
+    <label>{{ tr('Period') }}<select name="period_type" data-kpi-period>
+      {% for key, name in [('weekly','Weekly'), ('monthly','Monthly'), ('custom','Custom days')] %}<option value="{{ key }}"{% if values.period_type == key %} selected{% endif %}>{{ name }}</option>{% endfor %}
+    </select></label>
+    <label data-kpi-custom>{{ tr('Period length · days') }}<input name="period_length" type="number" min="1" max="366" value="{{ values.period_length|default(1) }}"></label>
+    <label class="kpi-checkbox"><input name="recurring" type="checkbox" value="1"{% if values.recurring == '1' %} checked{% endif %}> {{ tr('Repeat after each period') }}</label>
+    {% endif %}
+  </div>
+  <div class="report-actions"><button type="submit" class="button button--primary">{{ tr('Save configuration') if assignment else tr('Create assignments') }}</button>
+  <a class="button button--secondary" href="{{ url_for('kpis.index') }}">{{ tr('Cancel') }}</a></div>
+</form>
+{% endblock %}

@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, empty %}
+{% from "components/reporting.html" import card, filters_form, trend, distribution, comparison %}
+{% from "kpis/parts.html" import result with context %}
+{% block content %}
+<header class="page-heading report-heading">
+  <div><h1>{{ tr(title) }}</h1><p>{{ {'admin': 'Company workspace', 'manager': 'Team workspace', 'salesperson': 'Personal workspace'}[current_user.role] }} · {{ local_date(period.today, '%A, %d %B %Y') }} · {{ tr('Cairo') }}</p></div>
+  <div class="report-actions"><a class="button button--secondary" href="{{ url_for('reporting.analytics') }}">{{ icon('chart', 17) }} {{ tr('My Performance') if current_user.role == 'salesperson' else tr('Analytics') }}</a>
+    <a class="button button--primary" href="{{ url_for('kpis.index') }}">{{ icon('award', 17) }} {{ tr('KPI Management') if current_user.role == 'admin' else tr('My KPIs') }}</a></div>
+</header>
+{% if current_user.role != 'salesperson' %}{{ filters_form(presets, filters, period, teams, employees) }}{% endif %}
+<div class="report-stack">
+  {% include "approvals/pending.html" %}
+  <section aria-labelledby="snapshot-heading">
+    <div class="report-section-heading"><h2 id="snapshot-heading">{{ tr('Current workload') }}</h2><span>{{ tr('Live snapshot') }}</span></div>
+    <div class="report-metric-grid">{% for key in cards[1] %}{{ card(key, report.snapshot, metrics, report.unavailable) }}{% endfor %}
+    {% if hot_leads is not none %}<article class="panel report-stat"><span>{{ tr('Hot leads') }}</span><strong>{{ hot_leads }}</strong></article>{% endif %}</div>
+  </section>
+  {% if current_user.role == 'manager' %}
+  <div class="report-split">
+    <section class="panel report-panel"><header class="panel-heading"><h2>{{ icon('inbox', 18) }} {{ tr('Shared Inbox') }}</h2></header>
+      <div class="report-inset report-inline-counts"><a href="{{ url_for('leads.inbox') }}">{{ tr('Incoming leads') }} <strong>{{ report.snapshot.get('incoming_leads', 'N/A') }}</strong></a>
+        <a href="{{ url_for('bookings.incoming') }}">{{ tr('Incoming AI bookings') }} <strong>{{ report.snapshot.get('incoming_bookings', 'N/A') }}</strong></a></div></section>
+    <section class="panel report-panel"><header class="panel-heading"><h2>{{ icon('people', 18) }} {{ tr('Team pool') }}</h2></header>
+      <div class="report-inset report-inline-counts"><a href="{{ url_for('leads.leads_index', classification='lead', employee='pool') }}">{{ tr('Leads') }} <strong>{{ pool.leads if pool else tr('N/A') }}</strong></a>
+        <a href="{{ url_for('leads.leads_index', classification='opportunity', employee='pool') }}">{{ tr('Opportunities') }} <strong>{{ pool.opportunities if pool else tr('N/A') }}</strong></a></div></section>
+  </div>
+  {% endif %}
+  {% if current_user.role == 'salesperson' %}
+  <section class="panel report-panel" aria-labelledby="follow-up-heading">
+    <header class="panel-heading"><h2 id="follow-up-heading">{{ tr('Customers to Follow Up') }}</h2><strong>{{ follow_total }}</strong></header>
+    {% if follow_ups %}
+    <ul class="report-work">
+      {% for lead, next_start in follow_ups %}
+      <li><div><a href="{{ url_for('leads.detail', lead_id=lead.id) }}"><strong dir="auto">{{ lead.customer_name or lead.phone_number }}</strong></a>
+        {% if lead.customer_name %}<small><bdi>{{ lead.phone_number }}</bdi></small>{% endif %}
+        <small>{{ tr('Opportunity' if lead.converted_at else 'Lead') }} / {{ tr('Follow Up') }}</small></div>
+        {% if lead.last_message_at %}<small>{{ tr('Last interaction') }} {{ local_date(cairo(lead.last_message_at), '%d %b %Y, %H:%M') }}</small>{% endif %}
+        {% if next_start %}<small>{{ tr('Next action') }} {{ local_date(cairo(next_start), '%d %b %Y, %H:%M') }}</small>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}{{ empty('No customers to follow up', '', 'people') }}{% endif %}
+    {% if follow_page > 1 or follow_total > follow_page * 25 %}
+    <nav class="pagination" aria-label="{{ tr('Follow-up pages') }}">
+      {% if follow_page > 1 %}<a href="{{ url_for('dashboard.index', follow_up_page=follow_page - 1) }}">{{ tr('Previous') }}</a>{% endif %}
+      {% if follow_total > follow_page * 25 %}<a href="{{ url_for('dashboard.index', follow_up_page=follow_page + 1) }}">{{ tr('Next') }}</a>{% endif %}
+    </nav>
+    {% endif %}
+  </section>
+  {% endif %}
+  <section aria-labelledby="historical-heading">
+    <div class="report-section-heading"><h2 id="historical-heading">{{ tr('Monthly performance') if current_user.role == 'salesperson' else tr('Reporting period') }}</h2><span>{{ period.first }} – {{ period.last }}</span></div>
+    {% if report.historical_coverage and report.historical_coverage.partial %}<p class="report-note">{{ tr('Current period measured through') }} {{ local_date(cairo(report.historical_coverage.utc_end), '%d %b %H:%M') }} {{ tr('Cairo') }}.</p>{% endif %}
+    <div class="report-metric-grid">{% for key in cards[0] %}{{ card(key, report.historical.metrics if report.historical else {}, metrics, report.unavailable) }}{% endfor %}</div>
+  </section>
+  {% if current_user.role == 'admin' %}
+  <nav class="report-actions" aria-label="{{ tr('Operational attention') }}">
+    <a class="button button--secondary" href="{{ url_for('leads.inbox') }}">{{ tr('Incoming leads') }}</a>
+    <a class="button button--secondary" href="{{ url_for('bookings.incoming') }}">{{ tr('Incoming AI bookings') }}</a>
+    <a class="button button--secondary" href="{{ url_for('leads.owner_attention') }}">{{ tr('Ownership attention') }}</a>
+    <a class="button button--secondary" href="{{ url_for('tasks.index', view='overdue') }}">{{ tr('Overdue work') }}</a>
+  </nav>
+  {% endif %}
+  {% if current_user.role != 'salesperson' %}
+  <div class="report-split">
+    {% if charts %}{{ trend(charts[0]) }}{% endif %}
+    {% if current_user.role == 'manager' %}{{ distribution('Interest distribution', report.snapshot.get('interest_distribution')) }}{% endif %}
+    {{ comparison('Team performance' if current_user.role == 'admin' else 'Employee performance',
+                  comparisons.get('team' if current_user.role == 'admin' else 'employee', []), compact=true) }}
+  </div>
+  {% endif %}
+  <div class="report-split">
+    <section class="panel report-panel"><header class="panel-heading"><h2>{{ icon('calendar', 18) }} {{ tr('Upcoming schedule') if current_user.role == 'admin' else tr("Today's schedule") }}</h2><a href="{{ url_for('calendar.index') }}">{{ tr('Calendar') }}</a></header>
+      {% if schedule %}<ul class="report-work">{% for id, kind, start, phone in schedule %}
+        <li><a href="{{ url_for('bookings.detail', booking_id=id, origin=return_token('action')) }}"><strong>{{ tr(kind|capitalize) }} · <bdi>{{ phone }}</bdi></strong></a><time>{{ local_date(cairo(start), '%d %b · %H:%M') }}</time></li>
+      {% endfor %}</ul>{% else %}{{ empty('No scheduled appointments', '', 'calendar') }}{% endif %}
+    </section>
+    <section class="panel report-panel"><header class="panel-heading"><h2>{{ icon('check', 18) }} {{ tr('Priority tasks') if current_user.role == 'salesperson' else tr('Overdue work') }}</h2><a href="{{ url_for('tasks.index', view='today' if current_user.role == 'salesperson' else 'overdue') }}">{{ tr('Tasks') }}</a></header>
+      {% if priorities %}<ul class="report-work">{% for id, name, due, priority in priorities %}
+        <li><a href="{{ url_for('tasks.detail', task_id=id) }}"><strong>{{ name }}</strong></a><small>{{ tr(priority|capitalize) }} · {{ local_date(cairo(due), '%d %b · %H:%M') }}</small></li>
+      {% endfor %}</ul>{% else %}{{ empty('No tasks need attention', '', 'check') }}{% endif %}
+    </section>
+  </div>
+  <section class="panel report-panel"><header class="panel-heading"><h2>{{ icon('award', 18) }} {{ tr('Team KPI progress') if current_user.role == 'admin' else tr('KPI progress') }}</h2><a href="{{ url_for('kpis.index') }}">{{ tr('View KPIs') }}</a></header>
+    {% set visible = kpi_rows|rejectattr('state', 'equalto', 'restricted')|list %}
+    {% if visible %}
+      {% if current_user.role == 'manager' %}
+        {% for group, heading in [(true,'Team KPIs'), (false,'Personal KPIs')] %}
+        <div class="report-inset"><h3>{{ tr(heading) }}</h3><div class="kpi-grid">
+          {% for row in visible if (row.state == 'partial' or (row.configuration is defined and row.configuration.team_id is not none)) == group %}
+            {{ result(row, compact=true) }}
+          {% else %}<p class="report-note">{{ tr('No current periods.') }}</p>{% endfor %}
+        </div></div>
+        {% endfor %}
+      {% else %}<div class="kpi-grid report-inset">{% for row in visible %}{{ result(row, compact=true) }}{% endfor %}</div>{% endif %}
+    {% else %}{{ empty('No current KPI periods', 'Open the KPI workspace to find assignments and generate due periods.', 'award') }}{% endif %}
+  </section>
+</div>
+{% endblock %}

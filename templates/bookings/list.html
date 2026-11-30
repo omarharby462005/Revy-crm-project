@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import booking_status, empty, icon, select_field, status, table %}
+{% from "leads/profile_parts.html" import timestamp %}
+{% block content %}
+{% include "approvals/pending.html" %}
+<header class="page-heading">
+    <div><h1>{{ icon('clock', 27) }} {{ tr(title) }}</h1><p>{{ tr('Start and occurrence times in Cairo') }}</p></div>
+    {% if not incoming %}<a class="button button--primary" href="{{ url_for('bookings.create', origin=return_token('action')) }}">{{ tr('Create action') }}</a>{% endif %}
+</header>
+<section class="panel table-panel booking-table">
+    {% if incoming %}
+    <nav class="tabs lead-inbox-tabs" aria-label="{{ tr('Inbox views') }}">
+        <a href="{{ url_for('leads.inbox') }}">{{ tr('Customers') }}</a>
+        <a href="{{ url_for('bookings.incoming') }}" aria-current="page">{{ tr('AI Bookings') }}</a>
+    </nav>
+    {% endif %}
+    <form method="get" class="org-filters">
+        <div class="field"><label for="q">{{ tr('Customer phone, name or company') }}</label><input id="q" name="q" type="search" maxlength="64" value="{{ filters.q }}"></div>
+        {{ select_field('Type', 'type', [('', 'All types'), ('call', 'Call'), ('meeting', 'Meeting'), ('message', 'Message'), ('other', 'Other')], filters.type) }}
+        {% if not incoming %}
+        {{ select_field('Source', 'source', [('', 'All sources')] + sources.items()|list, filters.source) }}
+        {{ select_field('Status', 'status', [('', 'All statuses')] + statuses.items()|list, filters.status) }}
+        {% endif %}
+        <div class="field"><label for="from_date">{{ tr('From date') }}</label><input id="from_date" name="from_date" type="date" value="{{ filters.from_date }}"></div>
+        <div class="field"><label for="to_date">{{ tr('Through date') }}</label><input id="to_date" name="to_date" type="date" value="{{ filters.to_date }}"></div>
+        {% if employees %}
+        <div class="field"><label for="employee">{{ tr('Employee') }}</label><select id="employee" name="employee"><option value="">{{ tr('All employees') }}</option>
+            {% for employee in employees %}<option value="{{ employee.id }}"{% if filters.employee == employee.id|string %} selected{% endif %}>{{ employee.name }}</option>{% endfor %}
+        </select></div>
+        {% endif %}
+        {% if teams and admin %}
+        <div class="field"><label for="team">{{ tr('Team') }}</label><select id="team" name="team"><option value="">{{ tr('All teams') }}</option>
+            {% for team in teams %}<option value="{{ team.id }}"{% if filters.team == team.id|string %} selected{% endif %}>{{ team.name }}</option>{% endfor %}
+        </select></div>
+        {% endif %}
+        {{ select_field('Sort by', 'sort', [('', 'Earliest start'), ('latest', 'Latest start'), ('created', 'Newest action')], filters.sort) }}
+        <button type="submit" class="button button--secondary">{{ tr('Apply filters') }}</button>
+        <a class="button button--secondary" href="{{ url_for(endpoint) }}">{{ tr('Clear') }}</a>
+    </form>
+    {% if error %}<p role="alert" class="booking-error">{{ tr(error) }}</p>{% endif %}
+    {% set columns = ['Customer', 'Type', 'Start or occurrence', 'Source', 'Status'] + (['Interest', 'Customer description', 'Created'] if incoming else ['Assigned employee', 'Current team', 'Description', 'Outcome']) + ['Actions'] %}
+    {% call table(columns, title) %}
+    {% for booking in page.items %}
+    {% if booking.__tablename__ == 'activities' %}
+    <tr class="org-row">
+        <td><a class="lead-link" href="{{ url_for('bookings.history_detail', activity_id=booking.id, origin=return_token('action')) }}">{{ booking.lead.phone_number }}{% if booking.lead.customer_name %} / {{ booking.lead.customer_name }}{% endif %}{% if booking.lead.company_name %} / {{ booking.lead.company_name }}{% endif %}</a></td>
+        <td>{{ tr(legacy_types[booking.type]|capitalize) }}</td><td>{{ timestamp(booking.occurred_at, cairo) }}</td><td>{{ tr('Manual') }}</td>
+        <td>{{ booking_status('completed') }}</td><td>{{ booking.user.name if booking.user else tr('Unassigned') }}</td>
+        <td></td><td>{{ booking.description }}</td><td>{{ booking.outcome }}</td>
+        <td><a href="{{ url_for('bookings.history_detail', activity_id=booking.id, origin=return_token('action')) }}">{{ tr('Details') }}</a></td>
+    </tr>
+    {% else %}
+    <tr class="org-row">
+        <td><a class="lead-link" href="{{ url_for('bookings.detail', booking_id=booking.id, origin=return_token('action')) }}">{{ booking.lead.phone_number }}{% if booking.lead.customer_name %} / {{ booking.lead.customer_name }}{% endif %}{% if booking.lead.company_name %} / {{ booking.lead.company_name }}{% endif %}</a>
+            <button type="button" class="button button--secondary lead-copy" data-copy-phone="{{ booking.lead.phone_number }}" aria-label="Copy {{ booking.lead.phone_number }}">{{ tr('Copy') }}</button>{% if incoming %}<small class="lead-preview">{{ tr(platform_label(booking.lead.source)) }}</small>{% endif %}</td>
+        <td>{{ tr(booking.type|capitalize) }}</td><td>{{ timestamp(booking.start_at, cairo) }}</td><td>{{ tr(sources[booking.source]) }}</td>
+        <td>{{ booking_status(booking.status) }}{% if booking.id in overdue_ids %} {{ status("Overdue", "danger") }}{% endif %}</td>
+        {% if incoming %}
+        {% set score = interest_score(booking.lead.message_count, booking.lead.return_count) %}
+        <td>{{ score }}% {{ interest_band(score) }}</td>
+        <td class="booking-preview" dir="auto">{{ booking.lead.description|truncate(42) if booking.lead.description else '—' }}</td>
+        <td>{{ timestamp(booking.created_at, cairo) }}</td>
+        {% else %}
+        <td>{{ booking.assigned_user.name if booking.assigned_user else tr('Unassigned') }}</td>
+        <td>{{ booking.lead.team.name if booking.lead_id in visible_leads and booking.lead.team else '—' }}</td>
+        <td class="booking-preview" dir="auto">{{ booking.description|truncate(42) if booking.description else '—' }}</td>
+        <td class="booking-preview" dir="auto">{{ booking.outcome|truncate(42) if booking.outcome else '—' }}</td>
+        {% endif %}
+        <td><div class="row-actions"><a href="{{ url_for('bookings.detail', booking_id=booking.id, origin=return_token('action')) }}">{{ tr('Details') }}</a>
+            {% if incoming %}<a href="{{ url_for('bookings.claim', booking_id=booking.id) }}">{{ tr('Claim') }}</a>{% endif %}</div></td>
+    </tr>
+    {% endif %}
+    {% else %}
+    <tr><td colspan="{{ columns|length }}">{{ empty('No matching actions', 'Try changing your filters.', 'clock') }}</td></tr>
+    {% endfor %}
+    {% endcall %}
+    <nav class="pagination" aria-label="{{ tr('Booking pages') }}">
+        <span>{% if page.total %}{{ page.first }}–{{ page.last }} {{ tr('of') }} {{ page.total }} {{ tr('actions') }}{% else %}{{ tr('No actions') }}{% endif %}</span>
+        {% if page.has_prev %}<a class="button button--secondary" href="{{ url_for(endpoint, page=page.prev_num, **filters) }}">{{ tr('Previous') }}</a>{% endif %}
+        {% if page.has_next %}<a class="button button--secondary" href="{{ url_for(endpoint, page=page.next_num, **filters) }}">{{ tr('Next') }}</a>{% endif %}
+    </nav>
+</section>
+<p class="sr-only" data-copy-feedback role="status"></p>
+{% endblock %}

@@ -1,0 +1,103 @@
+{% from "components/ui.html" import booking_status, icon, status %}
+{% set kind = row.proposal.kind %}
+{% set operation = row.operation %}
+{% set titles = {'schedule': 'Schedule {action}', 'record': 'Record {action}', 'reschedule': 'Reschedule {action}', 'completed': 'Mark {action} as Completed', 'no_show': 'Mark {action} as No-show', 'cancelled': 'Cancel {action}'} %}
+{% set can_view_action = row.booking_id in visible_bookings %}
+{% set label = {'pending': 'Pending Approval', 'approved': 'Approved', 'denied': 'Denied'} %}
+{% set tone = {'pending': 'warning', 'approved': 'success', 'denied': 'danger'} %}
+<article class="panel approval-card approval-card--{{ row.state }}" id="approval-{{ row.id }}">
+    <header class="approval-header">
+        <div class="approval-heading">
+            <span class="approval-icon">{{ icon({'call':'phone','meeting':'calendar','message':'message','other':'clock'}[kind]) }}</span>
+            <div>
+                <h2>{{ tr(titles[operation]).format(action=tr(kind|capitalize)) }}</h2>
+                <p>{{ tr('Requested by') }} <bdi>{{ row.requester.name }}</bdi></p>
+            </div>
+        </div>
+        {{ status(label[row.state], tone[row.state]) }}
+    </header>
+
+    <section class="approval-section">
+        <h3>{{ tr('Customer information') }}</h3>
+        <dl class="approval-facts">
+            {% if row.lead.customer_name %}<div><dt>{{ tr('Customer name') }}</dt><dd dir="auto">{{ row.lead.customer_name }}</dd></div>{% endif %}
+            <div><dt>{{ tr('Phone number') }}</dt><dd><bdi>{{ row.lead.phone_number }}</bdi></dd></div>
+            <div><dt>{{ tr('Classification') }}</dt><dd>{{ tr('Opportunity' if row.lead.converted_at else 'Lead') }}</dd></div>
+            <div><dt>{{ tr('Submitted (Cairo)') }}</dt><dd><bdi>{{ local_date(cairo(row.submitted_at), '%d %b %Y, %H:%M') }}</bdi></dd></div>
+        </dl>
+    </section>
+
+    <section class="approval-section">
+        <h3>{{ tr('Action information') }}</h3>
+        <div class="approval-dates">
+            {% if row.original %}
+            <div class="approval-date"><span>{{ tr('Original appointment') }}</span><strong><bdi>{{ row.original.start_at|approval_time }}</bdi></strong></div>
+            {% endif %}
+            {% if row.proposal.start_at %}
+            <div class="approval-date approval-date--proposal"><span>{{ tr('Reported occurrence' if operation == 'record' else 'Proposed appointment') }}</span><strong><bdi>{{ row.proposal.start_at|approval_time }}</bdi></strong></div>
+            {% endif %}
+        </div>
+        {% if row.original or row.proposal.description or row.proposal.outcome %}
+        <dl class="approval-facts">
+            {% if row.original %}
+            <div><dt>{{ tr('Current effective status') if can_view_action else tr('Status at submission') }}</dt><dd>{{ booking_status(row.booking.status if can_view_action else row.original.status) }}</dd></div>
+            {% endif %}
+            {% if operation in ('completed', 'no_show', 'cancelled') %}
+            <div><dt>{{ tr('Requested status') }}</dt><dd>{{ booking_status(operation) }}</dd></div>
+            {% endif %}
+            {% if row.proposal.description %}<div><dt>{{ tr('Description') }}</dt><dd dir="auto">{{ row.proposal.description }}</dd></div>{% endif %}
+            {% if row.proposal.outcome %}<div><dt>{{ tr('Outcome') }}</dt><dd dir="auto">{{ row.proposal.outcome }}</dd></div>{% endif %}
+        </dl>
+        {% endif %}
+    </section>
+
+    <section class="approval-note">
+        <h3>{{ tr('Request note') }}</h3>
+        <p dir="auto">{{ row.note }}</p>
+    </section>
+
+    {% if row.decisions %}
+    <section class="approval-section">
+        <h3>{{ tr('Decision history') }}</h3>
+        <ol class="approval-history">
+        {% for decision in row.decisions|reverse %}
+            <li class="approval-note approval-note--{{ decision.state }}">
+                <div class="approval-decision-meta">
+                    {{ status(label[decision.state], tone[decision.state]) }}
+                    <bdi>{{ reviewers.get(decision.reviewer, '') }}</bdi>
+                    <bdi>{{ decision.at|approval_time }}</bdi>
+                    {% if decision.override %}<span>{{ tr('Admin override') }}</span>{% endif %}
+                </div>
+                <h4>{{ tr('Denial reason' if decision.state == 'denied' else 'Reviewer note') }}</h4>
+                <p dir="auto">{{ decision.note }}</p>
+            </li>
+        {% endfor %}
+        </ol>
+    </section>
+    {% elif current_user.role == 'salesperson' %}
+    <p class="approval-awaiting">{{ tr('Awaiting review') }}</p>
+    {% endif %}
+
+    <div class="approval-controls">
+        <a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=row.lead_id) }}">{{ tr('View customer') }}</a>
+        {% if can_view_action %}<a class="button button--secondary" href="{{ url_for('bookings.detail', booking_id=row.booking_id, origin=origin) }}">{{ tr('View original action' if row.original else 'View action') }}</a>{% endif %}
+        {% if row.id in retry_ids %}<a class="button button--primary" href="{{ url_for('.resubmit', request_id=row.id, origin=origin) }}">{{ tr('New request') }}</a>{% endif %}
+    </div>
+
+    {% set can_override = current_user.role == 'admin' and row.decisions and row.decisions[0].reviewer_role == 'manager' and (row.state == 'denied' or (row.state == 'approved' and operation in ('schedule', 'reschedule'))) %}
+    {% if (current_user.role in ('admin', 'manager') and row.state == 'pending') or can_override %}
+    <form class="approval-review" method="post" action="{{ url_for('.decision', request_id=row.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="origin" value="{{ origin }}">
+        {% if can_override %}<input type="hidden" name="override" value="1">{% endif %}
+        <h3>{{ tr('Admin override' if can_override else 'Review request') }}</h3>
+        <div class="field"><label for="decision-{{ row.id }}">{{ tr('Decision note') }}</label>
+            <textarea id="decision-{{ row.id }}" name="note" rows="3" dir="auto" required maxlength="4000"
+                placeholder="{{ tr('Explain the decision and any next steps for the salesperson.') }}"></textarea></div>
+        <div class="approval-controls">
+            {% if row.state != 'approved' %}<button class="button approval-approve" name="decision" value="approved">{{ icon('check', 17) }} {{ tr('Approve') }}</button>{% endif %}
+            {% if row.state != 'denied' %}<button class="button button--danger" name="decision" value="denied">{{ icon('close', 17) }} {{ tr('Deny') }}</button>{% endif %}
+        </div>
+    </form>
+    {% endif %}
+</article>

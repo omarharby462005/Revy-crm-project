@@ -1,0 +1,29 @@
+{% from "components/ui.html" import icon %}
+{% macro read_form(row=none, target=none, open_record=false, view=none, kind=none) %}
+<form method="post" action="{{ url_for('notifications.read', notification_id=row.id) if row else url_for('notifications.read') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if view %}<input type="hidden" name="view" value="{{ view }}">{% endif %}
+    {% if kind %}<input type="hidden" name="type" value="{{ kind }}">{% endif %}
+    {% if open_record %}<input type="hidden" name="open" value="1">{% endif %}
+    <button type="submit" class="button button--secondary">{{ tr('Open') if open_record else tr('Mark as read') if row else tr('Mark all as read') }}</button>
+</form>
+{% endmacro %}
+
+{% macro entries_list(entries, cairo, view=none, kind=none) %}
+<ul class="notification-list">
+{% for row, copy, target in entries %}
+    <li class="notification-item{% if not row.read_at %} notification-item--unread{% endif %}">
+        <span class="notification-icon">{{ icon('calendar' if row.booking_id else 'check' if row.task_id else 'inbox', 18) }}</span>
+        <div>
+            <strong>{{ tr(copy[0]) }}{% if not row.read_at %}<span class="sr-only"> {{ tr('(unread)') }}</span>{% endif %}</strong>
+            <p dir="auto">{{ notification_text(row.type, copy[1]) }}</p>
+            <small><time datetime="{{ cairo(row.created_at).isoformat() }}">{{ local_date(cairo(row.created_at), '%d %b %Y, %H:%M') }} {{ tr('Cairo') }}</time></small>
+        </div>
+        <div class="row-actions">
+            {% if target %}{{ read_form(row, target, true, view, kind) }}{% endif %}
+            {% if not row.read_at %}{{ read_form(row, view=view, kind=kind) }}{% endif %}
+        </div>
+    </li>
+{% endfor %}
+</ul>
+{% endmacro %}

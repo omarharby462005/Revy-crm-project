@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, notice, select_field %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay{% if not confirmation %} drawer{% endif %}" aria-labelledby="organization-title">
+    <header><h1 id="organization-title">{{ tr(title) }}</h1><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="overlay-body org-fields">
+            {% if details %}<p class="org-detail">{{ tr(details) }}</p>{% endif %}
+            {% if error %}{{ notice(error) }}{% endif %}
+            {% for name, label, type, options, required in fields %}
+                {% if type == 'select' %}
+                    {{ select_field(label, name, options, values.get(name, ''), required, record_names=name in ('team_id', 'employee_id', 'manager_id')) }}
+                {% else %}
+                    <div class="field"><label for="{{ name }}">{{ tr(label) }}</label>
+                    <input id="{{ name }}" name="{{ name }}" type="{{ type }}"{% if type != 'password' %} value="{{ values.get(name, '') }}"{% else %} autocomplete="new-password"{% endif %}{% if name == 'email' %} autocomplete="username"{% endif %}{% if required %} required{% endif %}></div>
+                {% endif %}
+            {% endfor %}
+        </div>
+        <div class="overlay-actions"><a class="button button--secondary" href="{{ back }}">{{ tr('Cancel') }}</a><button class="button button--primary" type="submit">{{ tr(confirmation or ('Save changes' if title.startswith('Edit') else title)) }}</button></div>
+    </form>
+</dialog>
+{% endblock %}

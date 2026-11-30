@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, notice %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="booking-title">
+    <header><h2 id="booking-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    {% if mode == 'create' and not lead %}
+    <form method="get" class="overlay-body org-fields">
+        {% for name, value in calendar_args.items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <div class="field"><label for="customer-search">{{ tr('Find customer by phone, name or company') }}</label><input id="customer-search" name="q" type="search" value="{{ search }}" maxlength="64" required></div>
+        <button type="submit" class="button button--secondary">{{ tr('Search customers') }}</button>
+        {% if search and not customers %}<p>{{ tr('No matching customers.') }}</p>{% endif %}
+        {% for customer in customers %}<a class="lead-link" href="{{ url_for('bookings.create', lead_id=customer.id, **calendar_args) }}">{{ customer.phone_number }}{% if customer.customer_name %} / {{ customer.customer_name }}{% endif %}{% if customer.company_name %} / {{ customer.company_name }}{% endif %} · {{ tr('Opportunity') if customer.converted_at else tr('Lead') }}</a>{% endfor %}
+        {% if error %}{{ notice(error, 'error') }}{% endif %}
+    </form>
+    {% else %}
+    <form method="post" {% if mode == 'claim' %}data-ownership{% endif %}>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="overlay-body org-fields">
+        {% if lead %}
+        <input type="hidden" name="lead_id" value="{{ lead.id }}">
+        <p>{{ tr('Customer') }} <strong>{{ lead.phone_number }}</strong> <a class="lead-link" href="{{ url_for('bookings.create', **calendar_args) }}">{{ tr('Change customer') }}</a></p>
+        {% elif booking %}<p>{{ tr('Customer') }} <strong>{{ booking.lead.phone_number }}</strong></p>{% endif %}
+        {% if error %}{{ notice(error, 'error') }}{% endif %}
+        {% if mode == 'claim' %}
+            {% if can_pick_team %}
+            <div class="field"><label for="claim-team">{{ tr('Destination team') }}</label><select id="claim-team" name="team_id" data-team-picker required>
+                <option value="">{{ tr('Select team') }}</option>{% for team in teams %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}
+            </select></div>
+            {% endif %}
+            <div class="field"><label for="claim-employee">{{ tr('Assign to') }}</label><select id="claim-employee" name="employee_id" data-owner-picker>
+                <option value="">{{ tr('Team pool') }}</option>{% for employee in employees %}<option value="{{ employee.id }}" data-team="{{ employee.team_id }}">{{ employee.name }}</option>{% endfor %}
+            </select></div>
+            <p>{{ tr('Claiming assigns the customer and all of their scheduled actions and open tasks.') }}</p>
+        {% elif mode == 'description' %}
+            <div class="field"><label for="action-description">{{ tr('Description') }}</label><textarea id="action-description" name="description" rows="5">{{ values.get('description', '') }}</textarea></div>
+        {% elif mode in ('create', 'reschedule') %}
+            {% if mode == 'create' %}
+
+            <div class="field"><label for="action-mode">{{ tr('Action mode') }}</label><select id="action-mode" name="action_mode">
+                <option value="scheduled"{% if values.get('action_mode') != 'recorded' %} selected{% endif %}>{{ tr('Schedule') }}</option>
+                <option value="recorded"{% if values.get('action_mode') == 'recorded' %} selected{% endif %}>{{ tr('Record completed') }}</option>
+            </select></div>
+            <div class="field"><label for="booking-type">{{ tr('Action type') }}</label><select id="booking-type" name="type" required>
+                {% for kind in types %}<option value="{{ kind }}"{% if values.get('type') == kind %} selected{% endif %}>{{ tr(kind|capitalize) }}</option>{% endfor %}
+            </select></div>
+            <div class="field"><label for="classification">{{ tr('Reporting classification (optional)') }}</label>
+                <select id="classification" name="classification"><option value="">{{ tr('None') }}</option>
+                    {% for key, label in [('whatsapp', 'WhatsApp message'), ('messenger', 'Messenger message'), ('demo', 'Demo (Other)')] %}
+                    <option value="{{ key }}"{% if values.get('classification') == key %} selected{% endif %}>{{ tr(label) }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="field"><label for="recorded-outcome">{{ tr('Outcome for recorded actions (optional)') }}</label>
+                <textarea id="recorded-outcome" name="outcome" rows="2">{{ values.get('outcome', '') }}</textarea>
+            </div>
+            {% endif %}
+            <div class="field"><label for="booking-date">{{ tr('Start or occurrence date (Cairo)') }}</label><input id="booking-date" type="date" name="date" value="{{ values.get('date', '') }}" required></div>
+            <div class="field"><label for="booking-time">{{ tr('Start time (Cairo)') }}</label><input id="booking-time" type="time" step="any" name="time" value="{{ values.get('time', '') }}" required></div>
+            {% if mode == 'create' %}<div class="field"><label for="booking-description">{{ tr('Description (optional)') }}</label><textarea id="booking-description" name="description" rows="4">{{ values.get('description', '') }}</textarea></div>{% endif %}
+        {% else %}
+            <p>{{ tr('This records a final outcome for the action.') }}</p>
+            <div class="field"><label for="booking-outcome">{{ tr('Cancellation reason') if mode == 'cancelled' else tr('Outcome') }} {{ tr('(optional)') }}</label><textarea id="booking-outcome" name="outcome" rows="4">{{ values.get('outcome', '') }}</textarea></div>
+        {% endif %}
+        {% if mode == 'create' or (current_user.role == 'salesperson' and mode not in ('claim', 'description')) %}
+        <input type="hidden" name="request_key" value="{{ values.get('request_key', '') }}">
+        {% endif %}
+        {% if current_user.role == 'salesperson' and mode not in ('claim', 'description') %}
+        <div class="field"><label for="approval-note">{{ tr('Note for your reviewer') }}</label><textarea id="approval-note" name="approval_note" rows="3" maxlength="4000" required>{{ values.get('approval_note', '') }}</textarea></div>
+        {% endif %}
+        </div>
+        <footer class="overlay-actions"><a class="button button--secondary" href="{{ back }}">{{ tr('Back') }}</a><button class="button button--primary" type="submit">{{ tr(title) }}</button></footer>
+    </form>
+    {% endif %}
+</dialog>
+{% endblock %}

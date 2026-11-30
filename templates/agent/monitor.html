@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import select_field, table %}
+{% block content %}
+<h1>{{ tr('Agent integration') }}</h1>
+<form method="get" class="org-filters">
+    {{ select_field('State', 'state', [('', 'All received requests'), ('pending', 'Pending'), ('processed', 'Processed'), ('partial', 'Partial'), ('failed', 'Failed')], state) }}
+    <button class="button button--secondary">{{ tr('Apply filter') }}</button>
+</form>
+{% call table(['Receipt', 'Received (Cairo)', 'State', 'Customer', 'Acquisition source', 'Action', 'Details'], title) %}
+{% for row in page.items %}
+<tr>
+    <td>{{ row.id }}</td><td>{{ local_date(cairo(row.received_at), '%d %b %Y, %H:%M') }}</td><td>{{ tr(row.state|capitalize) }}</td>
+    <td>{% if row.lead_id %}<a href="{{ url_for('leads.detail', lead_id=row.lead_id) }}">{{ tr('Customer') }}</a>{% endif %}</td>
+    <td>{% if row.lead_id in sources %}{{ tr(platform_label(sources[row.lead_id])) }}{% endif %}</td>
+    <td>{% if row.booking_id %}<a href="{{ url_for('bookings.detail', booking_id=row.booking_id) }}">{{ tr('Action') }}</a>{% endif %}</td>
+    <td>{% if row.error_code %}{{ tr(errors[row.error_code][1]) }}{% endif %}
+        {% if row.error_code == 'identity_unverified' and row.lead_id %}
+        <form method="post" action="{{ url_for('agent.verify_customer_identity', receipt_id=row.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button button--secondary">{{ tr('Verify customer and link conversation') }}</button>
+        </form>
+        {% endif %}
+        {% if row.state != 'processed' %}
+        <form method="post" action="{{ url_for('agent.reprocess', receipt_id=row.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button button--secondary">{{ tr('Reprocess') }}</button>
+        </form>
+        {% endif %}
+    </td>
+</tr>
+{% else %}<tr><td colspan="7">{{ tr('No matching requests') }}</td></tr>{% endfor %}
+{% endcall %}
+<nav class="pagination" aria-label="{{ tr('Receipt pages') }}">
+    {% if page.has_prev %}<a href="{{ url_for('agent.monitor', state=state, page=page.prev_num) }}">{{ tr('Previous') }}</a>{% endif %}
+    {% if page.has_next %}<a href="{{ url_for('agent.monitor', state=state, page=page.next_num) }}">{{ tr('Next') }}</a>{% endif %}
+</nav>
+{% endblock %}

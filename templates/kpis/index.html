@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, empty %}
+{% from "kpis/parts.html" import state, amount, result, pager with context %}
+{% block content %}
+<header class="page-heading report-heading">
+  <div><h1>{{ tr(title) }}</h1><p>{{ tr('Assignments, current measurements and period history') }}</p></div>
+  <div class="report-actions">
+    <a class="button button--secondary" href="{{ url_for('kpis.history') }}">{{ icon('clock', 17) }} {{ tr('Period history') }}</a>
+    {% if current_user.role == 'admin' %}<a class="button button--primary" href="{{ url_for('kpis.create') }}">{{ icon('plus', 17) }} {{ tr('New KPI') }}</a>{% endif %}
+  </div>
+</header>
+{% if current_user.role == 'admin' %}
+<form method="get" class="panel report-filters" data-kpi-filter aria-label="{{ tr('Assignment filters') }}">
+  <label>{{ tr('State') }}<select name="state"><option value="">{{ tr('All states') }}</option>
+    {% for value in states %}<option value="{{ value }}"{% if filters.state == value %} selected{% endif %}>{{ tr(value|capitalize) }}</option>{% endfor %}
+  </select></label>
+  <label>{{ tr('Measurement') }}<select name="measurement"><option value="">{{ tr('All measurements') }}</option>
+    {% for value in measurements %}<option value="{{ value }}"{% if filters.measurement == value %} selected{% endif %}>{{ tr(value|capitalize) }}</option>{% endfor %}
+  </select></label>
+  <label>{{ tr('Recipient type') }}<select name="kind" data-kpi-filter-kind><option value="">{{ tr('All recipients') }}</option>
+    {% for value in recipients %}<option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ tr(value|capitalize) }}</option>{% endfor %}
+  </select></label>
+  <label>{{ tr('Recipient') }}<select name="recipient" data-kpi-filter-recipient><option value="">{{ tr('All') }}</option>
+    {% for group, choices in recipients.items() %}{% for key, name in choices %}
+    <option data-kind="{{ group }}" value="{{ key }}"{% if filters.kind == group and filters.recipient == key|string %} selected{% endif %}>{{ name }}</option>
+    {% endfor %}{% endfor %}
+  </select></label>
+  <button class="button button--primary">{{ tr('Apply filters') }}</button>
+</form>
+{% endif %}
+<div class="report-stack">
+  <section class="panel report-panel"><header class="panel-heading"><h2>{{ icon('chart', 18) }} {{ tr('Current progress') }}</h2></header>
+    {% if progress %}<div class="kpi-grid report-inset">{% for row in progress %}{{ result(row, compact=true, actions=true) }}{% endfor %}</div>
+    {% else %}{{ empty('No current periods', 'Generate due periods for an eligible assignment below.', 'award') }}{% endif %}
+  </section>
+  {% set groups = [('all','Assignments')] if current_user.role == 'admin' else
+      [('team','Team assignments'), ('personal','Personal assignments'), ('employee','Teammate assignments')]
+      if current_user.role == 'manager' else [('personal','Personal assignments')] %}
+  {% for group, label in groups %}
+    {% set rows = assignments if group == 'all' else assignments|selectattr('recipient_kind', 'equalto', group)|list %}
+    <section class="panel report-panel"><header class="panel-heading"><h2>{{ icon('award', 18) }} {{ tr(label) }}</h2></header>
+    {% if rows %}
+    <div class="table-wrap" tabindex="0" aria-label="{{ tr(label) }}"><table class="kpi-assignments">
+      <thead><tr><th scope="col">{{ tr('Assignment') }}</th>{% if current_user.role == 'admin' %}<th scope="col">{{ tr('Recipient') }}</th>{% endif %}
+        <th scope="col">{{ tr('State') }}</th><th scope="col">{{ tr('Start') }}</th><th scope="col">{{ tr('Target') }}</th><th scope="col">{{ tr('Actions') }}</th></tr></thead>
+      <tbody>{% for assignment in rows %}
+      <tr><th scope="row">{% if assignment.configuration is defined %}{{ assignment.configuration.name }}
+         <small>{{ tr(assignment.configuration.measurement_type|capitalize) }} · {{ tr('Recurring') if assignment.is_recurring else tr('One-time') }}</small>
+         {% else %}{{ tr('Team KPI') if group == 'team' else tr('Restricted teammate KPI') }}{% endif %}</th>
+         {% if current_user.role == 'admin' %}<td>{{ assignment.recipient }}<small>{{ tr(assignment.kind|capitalize) }}</small></td>{% endif %}
+         <td>{{ state(assignment.state) }}</td><td>{{ cairo(assignment.start).date() if assignment.start is defined else '—' }}</td>
+         <td>{{ amount(assignment.target, assignment.configuration.unit) if assignment.configuration is defined else '—' }}</td>
+         <td><div class="report-actions kpi-actions">
+           <a href="{{ url_for('kpis.history', kpi_id=assignment.id) }}">{{ tr('History') }}</a>
+           {% if assignment.can_materialize and assignment.state in ('running','completed') %}
+           <form method="post" action="{{ url_for('kpis.materialize', kpi_id=assignment.id) }}">
+             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button--secondary">{{ tr('Generate due periods') }}</button>
+           </form>
+           {% endif %}
+           {% if current_user.role == 'admin' %}
+             {% if assignment.state in ('running','future') %}
+             <a href="{{ url_for('kpis.edit', kpi_id=assignment.id, mode='current' if assignment.state == 'running' and not assignment.is_recurring else 'future') }}">{{ tr('Edit') }}</a>
+             <a href="{{ url_for('kpis.assignment_action', kpi_id=assignment.id, operation='deactivate') }}">{{ tr('End') }}</a>
+             {% endif %}
+             <a class="danger-text" href="{{ url_for('kpis.assignment_action', kpi_id=assignment.id, operation='delete') }}">{{ tr('Delete') }}</a>
+           {% endif %}
+         </div></td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}{{ empty('No assignments', '', 'award') }}{% endif %}
+    </section>
+  {% endfor %}
+  {{ pager('kpis.index', page, more, filters if current_user.role == 'admin' else {}) }}
+</div>
+{% endblock %}

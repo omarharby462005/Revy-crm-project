@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import empty, icon, status, table %}
+{% from "organization/parts.html" import employee_cells %}
+{% block content %}
+<header class="page-heading">
+    <div><h1>{{ icon('people', 27) }} {{ tr(title) }}</h1>
+        {% if team and not can_edit %}<p>{{ team.name }}</p>{% endif %}
+    </div>
+    {% if can_edit %}
+    <div class="row-actions">
+        <a class="button button--secondary" href="{{ url_for('organization.teams') }}">{{ tr('All teams') }}</a>
+        <a class="button button--primary" href="{{ url_for('organization.team_action', team_id=team.id, action='assign') }}">{{ tr('Assign salesperson') }}</a>
+    </div>
+    {% endif %}
+</header>
+{% if team %}
+<section class="panel table-panel">
+    <header class="panel-heading org-roster-heading"><h2>{{ tr('Team members') }}</h2><span>{{ members|length }} {{ tr('member' if members|length == 1 else 'members') }}</span>{{ status('Active', 'success') if team.is_active else status('Inactive') }}</header>
+    {% call table(('Employee', 'Username', 'Role', 'Status', 'Actions') if can_edit else ('Employee', 'Username', 'Role', 'Status'), 'Team members') %}
+        {% for employee in members %}
+        <tr class="org-row">
+            {{ employee_cells(employee) }}
+            {% if can_edit %}<td><div class="row-actions"><a href="{{ url_for('organization.employee_form', employee_id=employee.id) }}">{{ tr('Edit') }}<span class="sr-only"> {{ employee.name }}</span></a></div></td>{% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="{{ 5 if can_edit else 4 }}">{{ empty('No members to display', symbol='people') }}</td></tr>
+        {% endfor %}
+    {% endcall %}
+</section>
+{% else %}
+<section class="panel">{{ empty('No active team assigned', 'Your roster will appear when an administrator assigns you an active team.', 'people') }}</section>
+{% endif %}
+{% endblock %}

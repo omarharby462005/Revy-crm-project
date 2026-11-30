@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, notice %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="create-lead-title">
+  <header><h2 id="create-lead-title">{{ tr('Create lead') }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+  <form method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="overlay-body org-fields">
+      <p class="org-detail">{{ tr('The lead will appear unassigned in the Shared Inbox.') }}</p>
+      {% if error %}
+      {{ notice(error, 'error') }}
+      {% if duplicate_id %}<p><a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=duplicate_id) }}">{{ tr('Open existing lead') }}</a></p>{% endif %}
+      {% endif %}
+      <div class="field"><label for="lead-phone">{{ tr('Phone number') }}</label>
+        <input id="lead-phone" name="phone_number" type="tel" maxlength="40" value="{{ values.phone_number }}" required></div>
+      <div class="field"><label for="lead-source">{{ tr('Source') }}</label>
+        <select id="lead-source" name="source" required>
+          <option value="">{{ tr('Select intended channel') }}</option>
+          <option value="whatsapp"{% if values.source == 'whatsapp' %} selected{% endif %}>WhatsApp</option>
+          <option value="messenger"{% if values.source == 'messenger' %} selected{% endif %}>Messenger</option>
+        </select></div>
+      <div class="field"><label for="lead-description">{{ tr('Description (optional)') }}</label>
+        <textarea id="lead-description" name="description" rows="5" dir="auto">{{ values.description }}</textarea></div>
+    </div>
+    <div class="overlay-actions"><a class="button button--secondary" href="{{ back }}">{{ tr('Cancel') }}</a>
+      <button type="submit" class="button button--primary">{{ tr('Create lead') }}</button></div>
+  </form>
+</dialog>
+{% endblock %}

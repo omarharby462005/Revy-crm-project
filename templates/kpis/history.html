@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import empty %}
+{% from "kpis/parts.html" import result, pager with context %}
+{% block content %}
+<header class="page-heading report-heading">
+  <div><h1>{{ tr('KPI period') if single else tr('KPI period history') }}</h1><p>{{ tr('Measurement and evidence') if single else tr('Saved results and authorized coverage') }}</p></div>
+  <div class="report-actions"><a class="button button--secondary" href="{{ url_for('kpis.index') }}">{{ tr('Assignments') }}</a>
+  {% if single %}<a class="button button--secondary" href="{{ url_for('kpis.history', kpi_id=assignment_id) }}">{{ tr('Assignment history') }}</a>{% endif %}</div>
+</header>
+{% if periods %}<div class="kpi-grid">{% for row in periods %}{{ result(row, actions=true) }}{% endfor %}</div>
+{% else %}<section class="panel">{{ empty('No visible periods', 'Due periods can be generated from an authorized assignment.', 'clock') }}</section>{% endif %}
+{% if not single %}{{ pager('kpis.history', page, more, {'kpi_id': assignment_id} if assignment_id else {}) }}{% endif %}
+{% endblock %}

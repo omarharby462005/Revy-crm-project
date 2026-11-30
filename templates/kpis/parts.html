@@ -1,0 +1,68 @@
+{% from "components/ui.html" import icon %}
+
+{% macro amount(value, unit) -%}
+  {%- if value is none %}N/A
+  {%- else %}
+    {%- set decimal = '0' if value == 0 else value|string %}
+    {{- decimal.rstrip('0').rstrip('.') if '.' in decimal else decimal }}{{ '%' if unit == 'percent' else ' s' if unit == 'seconds' else '' }}
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro state(value) %}
+  <span class="report-badge state-{{ value }}">{{ tr({
+    'future':'Future', 'running':'Running', 'completed':'Completed', 'ended':'Ended',
+    'finalized':'Finalized', 'partial':'Partial coverage', 'restricted':'Restricted'
+  }.get(value, value|capitalize)) }}</span>
+{% endmacro %}
+
+{% macro result(row, compact=false, actions=false) %}
+<article class="kpi-result">
+  <header><h3>{% if row.configuration is defined %}{{ row.configuration.name }}
+      {% elif row.state == 'partial' %}{{ tr('Team KPI') }}{% else %}{{ tr('Teammate KPI') }}{% endif %}</h3>{{ state(row.state) }}</header>
+  {% if row.recipient_label %}<p class="report-note">{{ row.recipient_label }}</p>{% endif %}
+  <p class="kpi-window">
+    {% if row.state == 'partial' %}{{ tr('Authorized window') }} · {% endif %}
+    {{ local_date(cairo(row.start), '%d %b %Y %H:%M') }} – {{ local_date(cairo(row.end), '%d %b %Y %H:%M') }} Cairo
+  </p>
+  {% if row.state == 'restricted' %}
+    <p class="report-note">{{ tr('This personal measurement is restricted.') }}</p>
+  {% else %}
+    {% set unit = row.configuration.unit if row.configuration is defined else row.get('unit', '') %}
+    <div class="kpi-values"><div><small>{{ tr('Authorized actual' if row.state == 'partial' else 'Actual') }}</small><strong>{{ amount(row.actual, unit) }}</strong></div>
+      {% if row.configuration is defined %}<div><small>{{ tr('Target') }} · {{ tr('At least' if row.configuration.comparison_operator == 'gte' else 'At most') }}</small><strong>{{ amount(row.target, unit) }}</strong></div>{% endif %}
+    </div>
+    {% if row.progress_percent is not none %}
+    <div class="kpi-progress"><progress aria-label="{{ tr('KPI achievement') }}" max="100" value="{{ row.progress_percent }}"></progress><span>{{ '%.1f'|format(row.progress_percent) }}%</span></div>
+    <p class="report-note">{{ tr('Target achieved' if row.achieved else 'Target not achieved') }}</p>
+    {% endif %}
+    {% if row.evidence %}
+      {% if row.evidence.denominator is defined %}<p class="report-note">{{ tr('Sample') }} · {{ row.evidence.numerator }} {{ tr('of') }} {{ row.evidence.denominator }}</p>{% endif %}
+      {% if row.evidence.measured is defined %}<p class="report-note">{{ row.evidence.measured }} {{ tr('measured') }} · {{ row.evidence.unmeasured }} {{ tr('unmeasured') }}</p>{% endif %}
+      {% if row.evidence.unavailable %}<p class="report-note">{{ row.evidence.unavailable|replace('_', ' ')|capitalize }}</p>{% endif %}
+    {% endif %}
+    {% if row.finalized_at %}<p class="report-note">{{ tr('Finalized') }} {{ local_date(cairo(row.finalized_at), '%d %b %Y %H:%M') }} {{ tr('Cairo') }}</p>{% endif %}
+  {% endif %}
+  {% if not compact and row.configuration is defined and row.configuration.description %}<p>{{ row.configuration.description }}</p>{% endif %}
+  {% if actions %}
+  <div class="report-actions kpi-actions">
+    <a href="{{ url_for('kpis.period_detail', period_id=row.id) }}">{{ tr('Period details') }}</a>
+    {% if current_user.role == 'admin' and row.configuration is defined and not row.finalized_at %}
+      {% if row.configuration.measurement_type == 'manual' and row.state in ('running','ended') %}
+      <a href="{{ url_for('kpis.period_action', period_id=row.id, operation='progress') }}">{{ tr('Record progress') }}</a>
+      {% endif %}
+      {% if row.state == 'ended' %}<a href="{{ url_for('kpis.period_action', period_id=row.id, operation='finalize') }}">{{ tr('Finalize') }}</a>{% endif %}
+    {% endif %}
+  </div>
+  {% endif %}
+</article>
+{% endmacro %}
+
+{% macro pager(endpoint, page, more, values) %}
+{% if page > 1 or more %}
+  <nav class="report-actions report-pager" aria-label="{{ tr('Pagination') }}">
+    {% if page > 1 %}<a class="button button--secondary" href="{{ url_for(endpoint, page=page-1, **values) }}">{{ tr('Previous') }}</a>{% endif %}
+    <span>{{ tr('Page') }} {{ page }}</span>
+    {% if more %}<a class="button button--secondary" href="{{ url_for(endpoint, page=page+1, **values) }}">{{ tr('Next') }}</a>{% endif %}
+  </nav>
+{% endif %}
+{% endmacro %}

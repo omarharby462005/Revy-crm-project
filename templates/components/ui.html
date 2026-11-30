@@ -1,0 +1,107 @@
+{% macro icon(name, size=20) -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{% if name == 'grid' %}<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+{% elif name == 'inbox' %}<path d="m3 13 3-8h12l3 8v6H3z"/><path d="M3 13h5l2 3h4l2-3h5"/>
+{% elif name == 'people' %}<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2M16 5a3 3 0 0 1 0 6m1 3a4 4 0 0 1 4 4v2"/>
+{% elif name == 'person' %}<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
+{% elif name == 'award' %}<path d="M8 4h8v5a4 4 0 0 1-8 0zm0 2H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4m-4 1v6m-4 1h8"/>
+{% elif name == 'clock' %}<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
+{% elif name == 'calendar' %}<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4"/>
+{% elif name == 'check' %}<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>
+{% elif name == 'chart' %}<path d="M4 4v16h16M8 15v-3m5 3V8m5 7V5"/>
+{% elif name == 'settings' %}<circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2"/><circle cx="12" cy="12" r="7"/>
+{% elif name == 'search' %}<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>
+{% elif name == 'bell' %}<path d="M5 17h14l-2-3V9A5 5 0 0 0 7 9v5zm5 3a2 2 0 0 0 4 0"/>
+{% elif name == 'theme' %}<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/>
+{% elif name == 'globe' %}<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>
+{% elif name == 'phone' %}<path d="M5 3h4l2 5-3 2a14 14 0 0 0 6 6l2-3 5 2v4c0 1-1 2-2 2C10 21 3 14 3 5c0-1 1-2 2-2Z"/>
+{% elif name == 'message' %}<path d="M21 4H3v13h4v4l5-4h9zM7 9h10m-10 4h7"/>
+{% elif name == 'down' %}<path d="m7 10 5 5 5-5"/>
+{% elif name == 'right' %}<path d="m10 7 5 5-5 5"/>
+{% elif name == 'menu' %}<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M5.5 8h1m-1 4h1"/>
+{% elif name == 'close' %}<path d="m6 6 12 12M18 6 6 18"/>
+{% elif name == 'logout' %}<path d="M10 4H5v16h5m3-12 4 4-4 4m-5-4h12"/>
+{% else %}<circle cx="12" cy="12" r="8"/><path d="M12 8v4m0 3h.01"/>
+{% endif %}
+</svg>
+{%- endmacro %}
+
+{% macro brand() -%}
+<img class="brand-mark" src="{{ url_for('static', filename='branding/revy-symbol.png') }}" alt=""><span class="brand-name">Revy AI <span>CRM</span></span>
+{%- endmacro %}
+
+{% macro avatar(name) -%}
+<span class="avatar" aria-hidden="true">{{ name.strip()[:1]|upper }}</span>
+{%- endmacro %}
+
+{% macro button(label, variant='primary', symbol='', disabled=false, dialog='') -%}
+<button type="button" class="button button--{{ variant }}"{% if disabled %} disabled{% endif %}{% if dialog %} data-dialog="{{ dialog }}"{% endif %}>{% if symbol %}{{ icon(symbol, 17) }}{% endif %}{{ tr(label) }}</button>
+{%- endmacro %}
+
+{% macro icon_button(label, symbol, dialog='') -%}
+<button type="button" class="icon-button tooltip" aria-label="{{ tr(label) }}" data-tooltip="{{ tr(label) }}"{% if dialog %} data-dialog="{{ dialog }}"{% endif %}>{{ icon(symbol) }}</button>
+{%- endmacro %}
+
+{% macro status(label, tone='neutral') -%}
+<span class="status status--{{ tone }}"><span aria-hidden="true"></span>{{ tr(label) }}</span>
+{%- endmacro %}
+
+{% macro booking_status(value) -%}
+{{ status(value|replace('_', ' ')|title, {'scheduled': 'info', 'completed': 'success', 'cancelled': 'danger', 'no_show': 'warning'}[value]) }}
+{%- endmacro %}
+
+{% macro stat(label, symbol, tone) -%}
+<div class="stat panel">
+    <span class="stat-icon stat-icon--{{ tone }}">{{ icon(symbol, 20) }}</span>
+    <div><p>{{ tr(label) }}</p><strong aria-label="{{ tr('Data unavailable') }}">—</strong></div>
+</div>
+{%- endmacro %}
+
+{% macro empty(title, message='', symbol='inbox') -%}
+<div class="empty-state"><span class="empty-icon">{{ icon(symbol, 23) }}</span><strong>{{ tr(title) }}</strong>{% if message %}<p>{{ tr(message) }}</p>{% endif %}</div>
+{%- endmacro %}
+
+{% macro search(label, disabled=false, id='phone-search') -%}
+<div class="search-field">
+    {{ icon('search', 18) }}
+    <label class="sr-only" for="{{ id }}">{{ tr(label) }}</label>
+    <input id="{{ id }}" type="search" inputmode="tel" placeholder="{{ tr(label) }}"{% if disabled %} disabled aria-describedby="{{ id }}-availability"{% endif %}>
+    {% if disabled %}<span id="{{ id }}-availability" class="search-note">{{ tr('Unavailable') }}</span>{% endif %}
+</div>
+{%- endmacro %}
+
+{% macro field(label, name, type='text', autocomplete='', required=false) -%}
+<div class="field"><label for="{{ name }}">{{ tr(label) }}</label><input id="{{ name }}" name="{{ name }}" type="{{ type }}"{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if required %} required{% endif %}></div>
+{%- endmacro %}
+
+{% macro select_field(label, id, options, selected='', required=false, record_names=false) -%}
+<div class="field"><label for="{{ id }}">{{ tr(label) }}</label><select id="{{ id }}" name="{{ id }}"{% if required %} required{% endif %}>{% for value, title in options %}<option value="{{ value }}"{% if value == selected %} selected{% endif %}>{{ title if record_names and value else tr(title) }}</option>{% endfor %}</select></div>
+{%- endmacro %}
+
+{% macro notice(message, tone='error') -%}
+<p class="notice notice--{{ tone }}" role="{{ 'alert' if tone == 'error' else 'status' }}">{{ icon('info', 18) }}{{ tr(message) }}</p>
+{%- endmacro %}
+
+{% macro table(columns, label) -%}
+<div class="table-wrap" tabindex="0" role="region" aria-label="{{ tr(label) }}">
+    <table aria-label="{{ tr(label) }}"><thead><tr>{% for name in columns %}<th scope="col">{{ tr(name) }}</th>{% endfor %}</tr></thead><tbody>{{ caller() }}</tbody></table>
+</div>
+{%- endmacro %}
+
+{% macro pagination(label='No pages available') -%}
+<div class="pagination"><span>{{ tr(label) }}</span><button type="button" class="icon-button" aria-label="{{ tr('Previous page') }}" disabled>‹</button><button type="button" class="icon-button" aria-label="{{ tr('Next page') }}" disabled>›</button></div>
+{%- endmacro %}
+
+{% macro dialog(id, title, drawer=false) -%}
+<dialog id="{{ id }}" class="overlay{% if drawer %} drawer{% endif %}" aria-labelledby="{{ id }}-title">
+    <header><h2 id="{{ id }}-title">{{ tr(title) }}</h2><form method="dialog"><button class="icon-button" aria-label="{{ tr('Close') }}">{{ icon('close') }}</button></form></header>
+    {{ caller() }}
+</dialog>
+{%- endmacro %}
+
+{% macro notifications() -%}
+<details class="popover">
+    <summary class="icon-button tooltip" aria-label="{{ tr('Notifications') }}" data-tooltip="{{ tr('Notifications') }}">{{ icon('bell') }}</summary>
+    <div class="popover-panel notification-panel"><h2>{{ tr('Notifications') }}</h2>{{ empty('Notifications unavailable', 'Alerts will appear here when this feature is available.', 'bell') }}</div>
+</details>
+{%- endmacro %}
