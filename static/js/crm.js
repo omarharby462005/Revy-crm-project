@@ -52,6 +52,36 @@ function bindWorkspaceControls(container) {
         team.addEventListener('change', sync);
         sync();
     }
+
+    const bulk = container.querySelector('#bulk-leads');
+    if (bulk) {
+        const selectAll = bulk.querySelector('[data-select-all]');
+        const submit = bulk.querySelector('[data-bulk-submit]');
+        const team = bulk.querySelector('[data-team-picker]');
+        const assign = bulk.elements.action.value === 'assign';
+        const rows = [...bulk.elements].filter((field) => field.name === 'lead_id');
+        const sync = () => {
+            for (const row of rows) {
+                row.disabled = Boolean(team && (!team.value || (assign && row.dataset.team !== team.value)));
+                if (row.disabled) row.checked = false;
+            }
+            const eligible = rows.filter((row) => !row.disabled);
+            const selected = eligible.filter((row) => row.checked).length;
+            selectAll.disabled = eligible.length === 0;
+            selectAll.checked = selected > 0 && selected === eligible.length;
+            selectAll.indeterminate = selected > 0 && selected < eligible.length;
+            submit.disabled = selected === 0;
+        };
+        selectAll.addEventListener('change', () => {
+            for (const row of rows) {
+                if (!row.disabled) row.checked = selectAll.checked;
+            }
+            sync();
+        });
+        team?.addEventListener('change', sync);
+        rows.forEach((row) => row.addEventListener('change', sync));
+        sync();
+    }
 }
 
 bindWorkspaceControls(document);

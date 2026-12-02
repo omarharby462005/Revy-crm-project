@@ -42,7 +42,7 @@
     {% set bulk_action = 'claim' if inbox else 'assign' %}
     {% set bulk = not attention and actions.values()|selectattr(bulk_action, 'defined')|list|length %}
     {% if bulk %}
-    <form id="bulk-leads" class="lead-bulk" method="post" action="{{ url_for('leads.ownership', attention=false) }}" data-ownership>
+    <form id="bulk-leads" class="lead-bulk" method="post" action="{{ url_for('leads.ownership', attention=false, opportunity=false) }}" data-ownership>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="{{ 'claim' if inbox else 'assign' }}">
         <strong>{{ tr('Bulk') }} {{ 'claim' if inbox else 'assignment' }}</strong>
@@ -50,7 +50,8 @@
         <div class="field"><label class="sr-only" for="bulk-team">{{ tr('Team') }}</label><select id="bulk-team" name="team_id" data-team-picker required><option value="">{{ tr('Select team') }}</option>{% for team in teams if team.is_active %}<option value="{{ team.id }}">{{ team.name }}</option>{% endfor %}</select></div>
         {% endif %}
         <div class="field"><label class="sr-only" for="bulk-owner">{{ tr('Assigned employee') }}</label><select id="bulk-owner" name="employee_id" data-owner-picker><option value="">{{ tr('Team pool') }}</option>{% for employee in eligible_employees %}<option value="{{ employee.id }}" data-team="{{ employee.team_id }}">{{ employee.name }}</option>{% endfor %}</select></div>
-        <button class="button button--primary" type="submit">{{ tr('Claim selected') if inbox else tr('Assign selected') }}</button>
+        <label><input type="checkbox" data-select-all disabled> {{ tr('Select all on this page') }}</label>
+        <button class="button button--primary" type="submit" data-bulk-submit>{{ tr('Claim selected') if inbox else tr('Assign selected') }}</button>
     </form>
     {% endif %}
     {% set columns = (['Select'] if bulk else []) + ['Phone number', 'Classification', 'Source', 'Interest', 'Sales status', 'Action status', 'Owner'] + ['Converted'] + ['Last interaction', 'Actions'] %}
@@ -60,7 +61,7 @@
         {% set score = interest_score(lead.message_count, lead.return_count) %}
         {% set band = interest_band(score) %}
         <tr class="org-row">
-            {% if bulk %}<td>{% if bulk_action in actions[lead.id] %}<input type="checkbox" name="lead_id" value="{{ lead.id }}" form="bulk-leads" aria-label="Select {{ lead.phone_number }}">{% endif %}</td>{% endif %}
+            {% if bulk %}<td>{% if bulk_action in actions[lead.id] %}<input type="checkbox" name="lead_id" value="{{ lead.id }}" form="bulk-leads" data-team="{{ lead.team_id or '' }}" aria-label="Select {{ lead.phone_number }}">{% endif %}</td>{% endif %}
             <td><a class="lead-link" href="{{ url_for('leads.detail', lead_id=lead.id) }}"><bdi>{{ lead.phone_number }}</bdi></a>{% if lead.customer_name %}<div dir="auto">{{ lead.customer_name }}</div>{% endif %}{% if lead.company_name %}<div dir="auto">{{ lead.company_name }}</div>{% endif %}
                 <button type="button" class="button button--secondary lead-copy" data-copy-phone="{{ lead.phone_number }}" aria-label="Copy {{ lead.phone_number }}">{{ tr('Copy') }}</button>
                 {% if lead.description %}<small class="lead-preview" title="{{ lead.description|truncate(150) }}">{{ lead.description|truncate(42) }}</small>{% endif %}
