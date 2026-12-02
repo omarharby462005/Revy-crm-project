@@ -120,7 +120,7 @@ def create_manual_booking(actor_id, lead_id, kind, value, description="", *, app
 
 
 def create_human_action(actor_id, lead_id, kind, value, description="", *, mode="scheduled",
-                        classification=None, request_key, outcome="", approval_note=""):
+                        classification=None, request_key, outcome="", approval_note="", replace_id=None):
     description = _fields(kind, description)
     classification = classification or None
     if mode not in ("scheduled", "recorded") or (
@@ -144,7 +144,9 @@ def create_human_action(actor_id, lead_id, kind, value, description="", *, mode=
         return submit("schedule" if mode == "scheduled" else "record", actor, lead, proposal={
             "kind": kind, "start_at": start.isoformat(), "description": description, "mode": mode,
             "classification": classification, "outcome": outcome,
-        }, note=approval_note, key=request_key)
+        }, note=approval_note, key=request_key, replace_id=replace_id)
+    if replace_id is not None:
+        raise LeadChangeError("This request cannot be replaced.")
     fingerprint = hashlib.sha256(json.dumps(
         [actor.id, lead.id, kind, start.isoformat(), description, mode, classification, outcome],
         ensure_ascii=False,

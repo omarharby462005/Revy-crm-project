@@ -8,7 +8,8 @@ from extensions import db
 from models import ActionApproval, Booking, Lead, Team, User
 from routes.dashboard import render_workspace
 from routes.leads import _save
-from services.action_approval import approval_query, decide, effective_state
+from services.action_approval import (approval_deadline_passed, approval_query, approval_state, decide,
+                                     effective_state, expired_meeting)
 from services.action_queries import customer_search
 from utils.datetime_utils import cairo_day_start, from_utc_storage
 from utils.localization import localized_date
@@ -31,7 +32,9 @@ def may_resubmit(row, actor, pending):
     if not can_edit_lead_profile(actor, row.lead, actor.team):
         return False
     start = row.proposal.get("start_at")
-    if row.operation in ("schedule", "reschedule") and (not start or datetime.fromisoformat(start) <= utc_storage_now()):
+    if row.operation in ("schedule", "reschedule") and (
+        not start or (row.proposal["kind"] != "meeting" and datetime.fromisoformat(start) <= utc_storage_now())
+    ):
         return False
     if row.operation in ("schedule", "record"):
         return True
@@ -39,6 +42,37 @@ def may_resubmit(row, actor, pending):
             and can_mutate_locked_booking(actor, row.lead, row.booking, row.operation)
             and all(row.original.get(key) == value for key, value in effective_state(row.booking).items())
             and (row.operation not in ("completed", "no_show") or row.booking.start_at <= utc_storage_now()))
+
+
+def may_replace(row, actor):
+    return (actor.role == "salesperson" and row.requester_id == actor.id and row.state == "pending"
+            and row.operation in ("schedule", "reschedule")
+            and (row.proposal["kind"] == "meeting"
+                 or datetime.fromisoformat(row.proposal["start_at"]) > utc_storage_now())
+            and can_edit_lead_profile(actor, row.lead, actor.team))
+
+
+approvals.app_template_global("approval_state")(approval_state)
+approvals.app_template_global("may_replace_approval")(may_replace)
+approvals.app_template_global("approval_deadline_passed")(approval_deadline_passed)
+
+
+def profile_return(token, lead_id):
+    return return_url("action", token, lead_id=lead_id, profile_only=True)
+
+
+@approvals.get("/workspace/approvals/<int:request_id>/details")
+@require_roles("admin", "manager", "salesperson")
+def details(request_id):
+    row = db.session.scalar(approval_query(current_user).where(ActionApproval.id == request_id))
+    if row is None:
+        abort(404)
+    origin = request.args.get("origin")
+    back = return_url("action", origin, lead_id=row.lead_id)
+    return render_workspace("bookings/detail.html", "approvals", "Action details",
+                            approval=row, back=back or url_for(".index", state="all"),
+                            origin=origin if back else None,
+                            authorization_records=[("leads", row.lead_id)])
 
 
 @approvals.get("/workspace/approvals/<int:request_id>/resubmit")
@@ -49,11 +83,14 @@ def resubmit(request_id):
         abort(404)
     pending = db.session.scalar(db.select(ActionApproval.pending_booking_id).where(
         ActionApproval.pending_booking_id == row.booking_id)) if row.booking_id else None
-    if not may_resubmit(row, current_user, {pending}):
+    replacing = may_replace(row, current_user)
+    if not replacing and not may_resubmit(row, current_user, {pending}):
         abort(404)
     origin = request.args.get("origin")
     params = {"retry": row.id, "origin": origin}
     if row.operation in ("schedule", "record"):
+        if replacing:
+            params["replace"] = row.id
         return redirect(url_for("bookings.create", lead_id=row.lead_id, **params))
     return redirect(url_for("bookings.lifecycle", booking_id=row.booking_id, operation=row.operation, **params))
 
@@ -62,7 +99,7 @@ def resubmit(request_id):
 @require_roles("admin", "manager", "salesperson")
 def index():
     state = request.args.get("state", "pending")
-    if state not in ("pending", "approved", "denied", "all"):
+    if state not in ("pending", "approved", "denied", "expired", "all"):
         abort(400)
     query = approval_query(current_user)
     options = {}
@@ -107,6 +144,10 @@ def index():
         abort(400)
     if state in ("pending", "approved", "denied"):
         query = query.where(ActionApproval.state == state)
+        if state == "pending":
+            query = query.where(~expired_meeting(utc_storage_now()))
+    if state == "expired":
+        query = query.where(expired_meeting(utc_storage_now()))
     page = db.paginate(query.options(selectinload(ActionApproval.lead), selectinload(ActionApproval.requester),
                                      selectinload(ActionApproval.booking))
                        .order_by(ActionApproval.submitted_at.desc(), ActionApproval.id.desc()),
@@ -118,10 +159,15 @@ def index():
     pending = set(db.session.scalars(db.select(ActionApproval.pending_booking_id).where(
         ActionApproval.pending_booking_id.in_([row.booking_id for row in page.items if row.booking_id]))))
     retry_ids = {row.id for row in page.items if may_resubmit(row, current_user, pending)}
+    origin = request.args.get("origin")
+    destinations = {row.lead_id: profile_return(origin, row.lead_id) for row in page.items} if origin else {}
+    profile_back = next((path for path in destinations.values() if path), None)
     return render_workspace("approvals/index.html", "approvals",
                             "My Approvals" if current_user.role == "salesperson" else "Approvals", state=state, page=page,
                             filters=filters, reviewers=reviewers, visible_bookings=visible_bookings,
                             filter_choices=choices_by_filter, retry_ids=retry_ids,
+                            profile_origin=origin if profile_back else None, profile_back=profile_back,
+                            profile_origin_ids={key for key, path in destinations.items() if path},
                             cairo=from_utc_storage,
                             authorization_records=[("leads", row.lead_id) for row in page.items]
                             + [("bookings", key) for key in visible_bookings])
@@ -130,6 +176,8 @@ def index():
 @approvals.post("/workspace/approvals/<int:request_id>/decision")
 @require_roles("admin", "manager")
 def decision(request_id):
+    lead_id = db.session.scalar(approval_query(current_user).with_only_columns(ActionApproval.lead_id)
+                                .where(ActionApproval.id == request_id))
     return _save(lambda: decide(current_user.id, request_id, request.form.get("decision"),
                                 request.form.get("note", ""), override=request.form.get("override") == "1"),
-                 return_url("action", request.form.get("origin")) or url_for(".index"), section="approvals")
+                 return_url("action", request.form.get("origin"), lead_id=lead_id) or url_for(".index"), section="approvals")

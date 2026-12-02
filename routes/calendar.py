@@ -6,7 +6,7 @@ from flask_login import current_user
 from sqlalchemy.orm import selectinload
 
 from extensions import db
-from models import ActionApproval, Lead
+from models import ActionApproval, Booking, Lead
 from services.action_approval import pending_approvals
 from routes.dashboard import render_workspace
 from routes.leads import ALL_ROLES, prevent_caching
@@ -49,7 +49,10 @@ def index():
     proposed = ActionApproval.proposal["start_at"].as_string()
     original = ActionApproval.original["start_at"].as_string()
     pending = pending.where(db.or_(db.and_(proposed >= day_start.isoformat(), proposed < day_end.isoformat()),
-                                   db.and_(original >= day_start.isoformat(), original < day_end.isoformat())))
+                                   db.and_(original >= day_start.isoformat(), original < day_end.isoformat()),
+                                   ActionApproval.pending_booking_id.in_([
+                                       record.id for record in records if isinstance(record, Booking)
+                                   ])))
     if settings["team"]:
         pending = pending.where(Lead.team_id == int(settings["team"]))
     if settings["employee"]:
@@ -59,21 +62,28 @@ def index():
     if settings["type"]:
         pending = pending.where(ActionApproval.proposal["kind"].as_string() == settings["type"])
     if settings["source"]:
-        from models import Booking
-
         matches = ActionApproval.booking.has(Booking.source == settings["source"])
         pending = pending.where(db.or_(matches, ActionApproval.booking_id.is_(None))
                                 if settings["source"] == "manual" else matches)
     pending_rows = db.session.scalars(pending.options(
         selectinload(ActionApproval.lead).selectinload(Lead.assigned_user), selectinload(ActionApproval.booking),
-    ).limit(50)).all()
+    )).all()
     pending_by_booking = {row.booking_id: row for row in pending_rows if row.booking_id is not None}
+    projected_ids = {row.booking_id for row in pending_rows if row.operation == "reschedule"
+                     and row.booking is not None and row.booking.status == "scheduled"}
+    effective_items = []
     for item in items:
-        if not getattr(item["booking"], "legacy", False):
-            item["approval"] = pending_by_booking.get(item["booking"].id)
+        booking = item["booking"]
+        if isinstance(booking, Booking):
+            if booking.id in projected_ids:
+                continue
+            item["approval"] = pending_by_booking.get(booking.id)
+        effective_items.append(item)
     proposed_items = []
     for row in pending_rows:
         if row.operation not in ("schedule", "reschedule") or not row.proposal.get("start_at"):
+            continue
+        if row.operation == "reschedule" and row.booking_id not in projected_ids:
             continue
         start = datetime.fromisoformat(row.proposal["start_at"])
         if not day_start <= start < day_end or settings["status"] not in ("current", "all", "scheduled"):
@@ -84,7 +94,7 @@ def index():
             assigned_user=row.lead.assigned_user, calendar_team_id=row.lead.team_id, legacy=False,
         )
         proposed_items.append(appointment(proposal, now) | {"approval": row, "proposal": True})
-    displayed = items + proposed_items
+    displayed = effective_items + proposed_items
     team_view = view == "team"
     admin = has_role(actor, "admin")
     title = "Calendar" if admin else "Team Calendar" if team_view else "My Calendar"
@@ -109,7 +119,7 @@ def index():
         admin=admin, team_view=team_view, teams=teams, employees=employees, count=len(displayed),
         rows=team_rows(displayed, roster, actor, teams, settings) if team_view else [],
         appointments=personal_hours(displayed), hours=HOURS, track_width=TRACK_WIDTH,
-        pending_actions=pending_rows,
+        pending_actions=[row for row in pending_rows if row.operation not in ("schedule", "reschedule")],
         authorization_records=[("leads", row.lead_id) for row in pending_rows] + [("activities" if getattr(item["booking"], "legacy", False) else "bookings",
                                 item["booking"].id) for item in items],
         hour_width=HOUR_WIDTH, card_width=CARD_WIDTH, sources=SOURCES, statuses=STATUSES,

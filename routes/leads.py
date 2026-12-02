@@ -282,7 +282,7 @@ def description(lead_id):
     lead = get_scoped_or_404(current_user, Lead, lead_id)
     if not can_edit_lead_profile(current_user, lead, lead.team):
         abort(404)
-    back = url_for(".detail", lead_id=lead_id)
+    back = _profile_return(lead_id)
     values = request.form if request.method == "POST" else {
         "description": lead.description or "", "customer_name": lead.customer_name or "",
         "company_name": lead.company_name or "",
@@ -321,7 +321,7 @@ def activity_form(lead_id, kind, activity_id=None, operation="edit"):
         record = db.session.scalar(select(Activity).where(Activity.id == activity_id, Activity.lead_id == lead_id))
         if not owns_visible_manual_activity(current_user, record) or (record.type == "note") != (kind == "note"):
             abort(404)
-    back = url_for(".detail", lead_id=lead_id, section="notes" if kind == "note" else "procedures")
+    back = _profile_return(lead_id, section="notes" if kind == "note" else "procedures")
     values = request.form if request.method == "POST" else {
         "description": record.description if record else "",
         "outcome": record.outcome or "" if record else "",
@@ -344,7 +344,15 @@ def activity_form(lead_id, kind, activity_id=None, operation="edit"):
     return _save(mutate, back, form) if request.method == "POST" else form()
 
 
-def _save(operation, back, render_error=None, *, section="leads"):
+def _profile_return(lead_id, **args):
+    from utils.return_context import return_url
+
+    origin = request.args.get("origin") or request.form.get("origin")
+    return (return_url("action", origin, lead_id=lead_id, profile_only=True)
+            or url_for(".detail", lead_id=lead_id, **args))
+
+
+def _save(operation, back, render_error=None, *, section="leads", success_back=None):
     try:
         operation()
         db.session.commit()
@@ -363,7 +371,7 @@ def _save(operation, back, render_error=None, *, section="leads"):
         return render_workspace("leads/conflict.html", section, "Change unavailable",
                                 message="Another change is in progress. Reload and try again.", back=back), 409
     flash("Changes saved.", "success")
-    return redirect(back, code=303)
+    return redirect(success_back() if success_back else back, code=303)
 
 
 @leads.post("/workspace/leads/ownership", defaults={"attention": False, "opportunity": False})
@@ -392,7 +400,14 @@ def ownership(attention=False, opportunity=False):
             record_filter=scope,
         )
 
-    return _save(operation, back)
+    from utils.return_context import return_url
+
+    ids = request.form.getlist("lead_id")
+    origin = request.form.get("origin")
+    lead_id = int(ids[0]) if len(ids) == 1 and ids[0].isascii() and ids[0].isdecimal() and len(ids[0]) <= 19 else None
+    fallback = back
+    destination = lambda: return_url("action", origin, lead_id=lead_id) or fallback
+    return _save(operation, destination(), success_back=destination if origin else None)
 
 
 @leads.get("/workspace/leads/<int:lead_id>/<action>", defaults={"attention": False, "opportunity": False})
@@ -414,11 +429,15 @@ def ownership_form(lead_id, action, attention=False, opportunity=False):
     choices = actions[action]
     back = (url_for(".inbox") if action == "claim" else
             url_for(".owner_attention" if attention else ".leads_index"))
+    from utils.return_context import return_url
+
+    origin = request.args.get("origin")
+    back = return_url("action", origin, lead_id=lead_id) or back
     return render_workspace(
         "leads/ownership.html", "inbox" if action == "claim" else "leads",
         {"claim": "Claim lead", "assign": "Assign or reassign lead", "transfer": "Transfer lead",
          "release": "Release to Shared Inbox"}[action],
-        lead=record, action=action, admin=admin, attention=attention, opportunity=opportunity, back=back,
+        lead=record, action=action, admin=admin, attention=attention, opportunity=opportunity, back=back, origin=origin,
         teams=choices,
         employees=[user for user in employees if any(eligible_team_member(user, team) for team in choices)],
     )
@@ -435,7 +454,7 @@ def _ownership_scope(attention, opportunity):
 def sales_status(lead_id):
     get_scoped_or_404(current_user, Lead, lead_id)
     return _save(lambda: change_sales_status(current_user.id, lead_id, request.form.get("status")),
-                 url_for(".detail", lead_id=lead_id) if request.form.get("from_profile") == "1"
+                 _profile_return(lead_id) if request.form.get("from_profile") == "1"
                  else url_for(".leads_index"))
 
 
@@ -447,7 +466,7 @@ def opportunity_status(lead_id, operation):
             or not can_edit_lead_profile(current_user, lead, lead.team)
             or (operation == "reopen") == (lead.sales_status in OPEN_STATUSES)):
         abort(404)
-    back = url_for(".detail", lead_id=lead_id)
+    back = _profile_return(lead_id)
     options = [(key, label) for key, label in STATUS_OPTIONS if (key in OPEN_STATUSES) == (operation != "close")]
     if operation == "reopen":
         options = [("follow_up", "Follow up")]

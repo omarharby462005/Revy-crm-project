@@ -1,14 +1,14 @@
 {% extends "base.html" %}
-{% from "components/ui.html" import booking_status, empty, icon, select_field %}
+{% from "components/ui.html" import booking_status, empty, icon, select_field, status %}
 
 {% macro card(item, track=false) %}
     {% set booking = item.booking %}
-    <a class="calendar-card{% if track %} calendar-card--track{% endif %}{% if item.proposal %} calendar-card--proposal{% endif %}" href="{{ url_for('approvals.index', _anchor='approval-' ~ item.approval.id) if item.proposal else url_for('bookings.history_detail', activity_id=booking.id, calendar=calendar_query) if booking.legacy else url_for('bookings.detail', booking_id=booking.id, calendar=calendar_query) }}"
+    <a class="calendar-card{% if track %} calendar-card--track{% endif %}{% if item.proposal %} calendar-card--proposal{% endif %}" href="{{ url_for('approvals.details', request_id=item.approval.id, origin=return_token('action')) if item.proposal else url_for('bookings.history_detail', activity_id=booking.id, calendar=calendar_query) if booking.legacy else url_for('bookings.detail', booking_id=booking.id, calendar=calendar_query) }}"
        {% if track %}style="--card-left:{{ item.left }}px;--lane:{{ item.lane }};--marker:{{ item.marker }}px"{% endif %}>
         <span class="calendar-card-heading"><time datetime="{{ item.local.isoformat() }}">{{ item.label }}</time> <span>{{ tr(booking.type|capitalize) }}</span></span>
         <strong>{{ booking.lead.phone_number }}</strong>
-        <span class="calendar-card-meta">{% if not item.proposal %}{{ booking_status(booking.status) }}{% endif %} <small>{{ tr(sources[booking.source]) }}</small></span>
-        {% if item.approval %}<small>{{ tr('Pending Approval') }} · {{ tr(item.approval.operation|capitalize) }}</small>{% endif %}
+        <span class="calendar-card-meta">{% if not item.proposal %}{{ booking_status(booking.status) }}{% endif %} <small>{{ tr(sources[booking.source]) }}</small>{% if (item.proposal or booking.status == 'scheduled') and booking.lead.sales_status in ('closed_won', 'closed_lost') %}{{ status('Closed Lead', 'danger') }}{% endif %}</span>
+        {% if item.approval %}<small>{{ tr('Expired' if approval_state(item.approval) == 'expired' else 'Pending Reschedule' if item.proposal and item.approval.operation == 'reschedule' else 'Pending Approval') }}</small>{% endif %}
         {% if admin and not team_view %}<small>{{ booking.assigned_user.name if booking.assigned_user else tr('Unassigned team pool') if booking.lead.team_id else tr('Globally unclaimed') }}</small>{% endif %}
         {% if item.past_due and not item.proposal %}<small class="calendar-past-due">{{ tr('Overdue') }}</small>{% endif %}
     </a>

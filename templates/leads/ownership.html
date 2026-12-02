@@ -4,6 +4,7 @@
 <dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="ownership-title">
     <header><h2 id="ownership-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
     <form method="post" action="{{ url_for('leads.ownership', attention=attention, opportunity=opportunity) }}" data-ownership>
+        {% if origin %}<input type="hidden" name="origin" value="{{ origin }}">{% endif %}
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="{{ action }}">
         <input type="hidden" name="lead_id" value="{{ lead.id }}">

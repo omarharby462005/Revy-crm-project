@@ -1,0 +1,36 @@
+{% from "components/ui.html" import status %}
+{% set state = approval_state(approval) %}
+{% set lead = approval.lead %}
+{% set proposal = approval.proposal %}
+<dl class="profile-facts">
+    <dt>{{ tr('Customer phone') }}</dt><dd><bdi>{{ lead.phone_number }}</bdi></dd>
+    {% if lead.customer_name %}<dt>{{ tr('Customer name') }}</dt><dd dir="auto">{{ lead.customer_name }}</dd>{% endif %}
+    {% if lead.company_name %}<dt>{{ tr('Company name') }}</dt><dd dir="auto">{{ lead.company_name }}</dd>{% endif %}
+    {% if lead.sales_status in ('closed_won', 'closed_lost') %}
+    <dt>{{ tr('Customer status') }}</dt><dd>{{ tr('Closed Won' if lead.sales_status == 'closed_won' else 'Closed Lost') }}</dd>
+    {% endif %}
+    <dt>{{ tr('Type') }}</dt><dd>{{ tr(proposal.kind|capitalize) }}</dd>
+    <dt>{{ tr('Requested operation') }}</dt><dd>{{ tr(approval.operation|capitalize) }}</dd>
+    <dt>{{ tr('Status') }}</dt><dd>{{ status({'pending': 'Pending Approval', 'expired': 'Expired', 'denied': 'Denied', 'approved': 'Approved', 'superseded': 'Superseded'}[state], 'warning' if state == 'pending' else 'danger' if state in ('expired', 'denied') else 'success' if state == 'approved' else 'neutral') }}</dd>
+    <dt>{{ tr('Assigned employee') }}</dt><dd dir="auto">{{ lead.assigned_user.name if lead.assigned_user else tr('Unassigned') }}</dd>
+    {% if proposal.start_at %}
+    <dt>{{ tr('Proposed start' if approval.operation == 'reschedule' else 'Reported occurrence' if approval.operation == 'record' else 'Scheduled start') }} {{ tr('(Cairo)') }}</dt><dd><bdi>{{ proposal.start_at|approval_time }}</bdi></dd>
+    {% endif %}
+    {% if approval.original %}
+    <dt>{{ tr('Original start') }} {{ tr('(Cairo)') }}</dt><dd><bdi>{{ approval.original.start_at|approval_time }}</bdi></dd>
+    {% endif %}
+    {% if state == 'pending' and approval.operation in ('schedule', 'reschedule') and proposal.kind != 'meeting' %}
+    <dt>{{ tr('Automatic approval deadline') }} {{ tr('(Cairo)') }}</dt><dd><bdi>{{ proposal.start_at|approval_time }}</bdi></dd>
+    {% endif %}
+    <dt>{{ tr('Description') }}</dt><dd class="profile-text" dir="auto">{{ (proposal.description if 'description' in proposal else approval.original.description if approval.original else none) or '—' }}</dd>
+    {% if proposal.classification %}<dt>{{ tr('Classification') }}</dt><dd>{{ tr(proposal.classification|capitalize) }}</dd>{% endif %}
+    {% if proposal.outcome %}<dt>{{ tr('Outcome') }}</dt><dd class="profile-text" dir="auto">{{ proposal.outcome }}</dd>{% endif %}
+    <dt>{{ tr('Request note') }}</dt><dd class="profile-text" dir="auto">{{ approval.note }}</dd>
+    {% for decision in approval.decisions %}
+    <dt>{{ tr('Reviewer note' if decision.reviewer_role in ('admin', 'manager') else 'Automatic approval' if decision.reviewer_role == 'system' else 'Superseded') }}</dt>
+    <dd class="profile-text" dir="auto">{{ tr(decision.note) if decision.reviewer_role == 'system' else decision.note }}</dd>
+    {% endfor %}
+</dl>
+<footer class="row-actions">
+    {% if may_replace_approval(approval, current_user) %}<a class="button button--secondary" href="{{ url_for('approvals.resubmit', request_id=approval.id, origin=origin) }}">{{ tr('Request a new time') }}</a>{% endif %}
+</footer>

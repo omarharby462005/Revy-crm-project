@@ -1,16 +1,18 @@
 {% from "components/ui.html" import status %}
 {% if pending_actions %}
-<section class="panel report-panel" aria-label="{{ tr('Pending Approvals') }}">
-    <header class="panel-heading"><h2>{{ tr('Pending Approvals') }}</h2><a href="{{ url_for('approvals.index') }}">{{ tr('Approvals') }}</a></header>
+<section class="panel report-panel" aria-label="{{ tr('Action requests') }}">
+    <header class="panel-heading"><h2>{{ tr('Action requests') }}</h2><a href="{{ url_for('approvals.index', q=lead.phone_number, origin=return_token('action'), state='all') if request.endpoint == 'leads.detail' else url_for('approvals.index') }}">{{ tr('Approvals') }}</a></header>
     <ul class="report-work">
         {% for row in pending_actions %}
         <li>
             <a href="{{ url_for('leads.detail', lead_id=row.lead_id, section='actions') }}"><bdi>{{ row.lead.phone_number }}</bdi></a>
-            <span>{{ tr(row.proposal.kind|capitalize) }} · {{ tr(row.operation|capitalize) }}</span>
-            {{ status('Pending Approval', 'warning') }}
+            <a href="{{ url_for('approvals.details', request_id=row.id, origin=return_token('action')) }}">{{ tr(row.proposal.kind|capitalize) }} · {{ tr(row.operation|capitalize) }} · {{ tr('Action details') }}</a>
+            {% set state = approval_state(row) %}
+            {{ status({'pending': 'Pending Approval', 'expired': 'Expired', 'denied': 'Denied'}[state], 'warning' if state == 'pending' else 'danger') }}
             {% if row.original %}<small>{{ tr('Original start') }} <bdi>{{ row.original.start_at|approval_time }}</bdi></small>{% endif %}
             {% if row.proposal.start_at %}<small>{{ tr('Proposed start') }} <bdi>{{ row.proposal.start_at|approval_time }}</bdi></small>{% endif %}
             <small>{{ row.submitted_at.isoformat()|approval_time }}</small>
+            {% if may_replace_approval(row, current_user) %}<a href="{{ url_for('approvals.resubmit', request_id=row.id, origin=return_token('action')) }}">{{ tr('Request a new time') }}</a>{% endif %}
         </li>
         {% endfor %}
     </ul>

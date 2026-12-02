@@ -21,12 +21,12 @@
     </div>
     <div class="row-actions profile-actions">
         {% for action in actions %}
-        <a class="button button--secondary" href="{{ url_for('leads.ownership_form', lead_id=lead.id, action=action, attention=attention, opportunity=lead.converted_at is not none and not attention) }}">{{ tr('Place') if lead.converted_at and action == 'claim' else action|capitalize }}</a>
+        <a class="button button--secondary" href="{{ url_for('leads.ownership_form', lead_id=lead.id, action=action, attention=attention, opportunity=lead.converted_at is not none and not attention, origin=return_token('action')) }}">{{ tr('Place') if lead.converted_at and action == 'claim' else action|capitalize }}</a>
         {% endfor %}
         {% if writable %}
-        <a class="button button--secondary" href="{{ url_for('tasks.create', lead_id=lead.id, origin='profile') }}">{{ tr('Create task') }}</a>
+        <a class="button button--secondary" href="{{ url_for('tasks.create', lead_id=lead.id, origin='profile', return_origin=return_token('action')) }}">{{ tr('Create task') }}</a>
         <a class="button button--primary" href="{{ url_for('bookings.create', lead_id=lead.id, origin=return_token('action')) }}">{{ tr('Create action') }}</a>
-        <a class="button button--secondary" href="{{ url_for('leads.activity_form', lead_id=lead.id, kind='note') }}">{{ tr('Add note') }}</a>
+        <a class="button button--secondary" href="{{ url_for('leads.activity_form', lead_id=lead.id, kind='note', origin=return_token('action')) }}">{{ tr('Add note') }}</a>
         {% endif %}
         {% if incoming %}<a class="button button--secondary" href="{{ url_for('bookings.incoming', q=lead.phone_number) }}">{{ tr('Incoming bookings') }}</a>{% endif %}
     </div>
@@ -54,7 +54,7 @@
                 {% if lead.converted_at %}<dt>{{ tr('Converted') }}</dt><dd>{{ timestamp(lead.converted_at, cairo) }}</dd>{% endif %}
             </dl>
             {% if writable and lead.sales_status in open_statuses %}
-            <form method="post" action="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='opportunity') if lead.converted_at else url_for('leads.sales_status', lead_id=lead.id) }}" class="profile-status">
+            <form method="post" action="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='opportunity', origin=return_token('action')) if lead.converted_at else url_for('leads.sales_status', lead_id=lead.id, origin=return_token('action')) }}" class="profile-status">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="from_profile" value="1">
                 <div class="field"><label for="profile-status">{{ tr('Update sales status') }}</label><select id="profile-status" name="status">
@@ -66,10 +66,10 @@
             </form>
             {% endif %}
             {% if writable and (lead.converted_at or lead.sales_status not in open_statuses) %}
-            <a class="button button--secondary" href="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='close' if lead.sales_status in open_statuses else 'reopen') }}">{{ tr('Close customer') if lead.sales_status in open_statuses else tr('Reopen customer') }}</a>
+            <a class="button button--secondary" href="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='close' if lead.sales_status in open_statuses else 'reopen', origin=return_token('action')) }}">{{ tr('Close customer') if lead.sales_status in open_statuses else tr('Reopen customer') }}</a>
             {% endif %}
             <div class="profile-description">
-                <div class="record-meta"><h2>{{ tr('Description') }}</h2>{% if writable %}<a href="{{ url_for('leads.description', lead_id=lead.id) }}">{{ tr('Edit customer information') }}</a>{% endif %}</div>
+                <div class="record-meta"><h2>{{ tr('Description') }}</h2>{% if writable %}<a href="{{ url_for('leads.description', lead_id=lead.id, origin=return_token('action')) }}">{{ tr('Edit customer information') }}</a>{% endif %}</div>
                 <p class="profile-text" dir="auto">{{ lead.description or 'No description yet.' }}</p>
             </div>
         </div>

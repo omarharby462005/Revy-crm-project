@@ -8,4 +8,4 @@ COPY requirements.txt .
 RUN python -m pip install --no-cache-dir -r requirements.txt
 COPY . .
 
-CMD ["python", "-m", "flask", "--app", "app:create_app", "run", "--host=0.0.0.0"]
+CMD ["python", "-m", "approval_worker"]

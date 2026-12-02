@@ -5,9 +5,15 @@
 <dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="booking-title">
     <header><h2 id="booking-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
     <div class="overlay-body org-fields">
+        {% if approval %}
+        {% include "approvals/details.html" %}
+        {% else %}
         <dl class="profile-facts">
             <dt>{{ tr('Customer phone') }}</dt><dd>{{ booking.lead.phone_number }}</dd>
             <dt>{{ tr('Type') }}</dt><dd>{{ tr(booking.type|capitalize) }}</dd>
+            {% if profile and booking.lead.sales_status in ('closed_won', 'closed_lost') %}
+            <dt>{{ tr('Customer status') }}</dt><dd>{{ tr('Closed Won' if booking.lead.sales_status == 'closed_won' else 'Closed Lost') }}</dd>
+            {% endif %}
             <dt>{{ tr('Source') }}</dt><dd>{{ tr(sources[booking.source]) }}</dd>
             <dt>{{ tr('Acquisition source') }}</dt><dd>{{ tr(platform_label(booking.lead.source)) }}</dd>
             <dt>{{ tr('Status') }}</dt><dd>{{ statuses[booking.status] }}{% if overdue %} ? {{ tr('Overdue') }}{% endif %}</dd>
@@ -27,10 +33,12 @@
         </details>
         {% endif %}
         <footer class="row-actions">
+            {% if pending_request %}<a class="button button--secondary" href="{{ url_for('approvals.details', request_id=pending_request.id, origin=origin) }}">{{ tr('Pending Approval') }}</a>{% endif %}
             {% if profile %}<a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=booking.lead_id, section='actions') }}">{{ tr('Lead profile') }}</a>{% endif %}
             {% if claimable %}<a class="button button--primary" href="{{ url_for('bookings.claim', booking_id=booking.id, **calendar_args) }}">{{ tr('Claim booking') }}</a>{% endif %}
             {% for action, label in actions.items() %}<a class="button button--secondary" href="{{ url_for('bookings.lifecycle', booking_id=booking.id, operation=action, **calendar_args) }}">{{ tr(label) }}</a>{% endfor %}
         </footer>
+        {% endif %}
     </div>
 </dialog>
 {% endblock %}

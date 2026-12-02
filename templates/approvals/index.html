@@ -2,13 +2,15 @@
 {% from "components/ui.html" import empty, icon, select_field %}
 {% block content %}
 <header class="page-heading"><h1>{{ icon('check', 27) }} {{ tr(title) }}</h1></header>
+{% if profile_back %}<a class="button button--secondary" href="{{ profile_back }}">{{ tr('Back') }}</a>{% endif %}
 <nav class="tabs lead-inbox-tabs" aria-label="{{ tr('Approvals') }}">
-    {% for key, label in (('pending', 'Pending Approval'), ('approved', 'Approved'), ('denied', 'Denied'), ('all', 'All')) %}
-    <a href="{{ url_for('.index', state=key, **filters) }}"{% if state == key %} aria-current="page"{% endif %}>{{ tr(label) }}</a>
+    {% for key, label in (('pending', 'Pending Approval'), ('approved', 'Approved'), ('denied', 'Denied'), ('expired', 'Expired'), ('all', 'All')) %}
+    <a href="{{ url_for('.index', state=key, origin=profile_origin or none, **filters) }}"{% if state == key %} aria-current="page"{% endif %}>{{ tr(label) }}</a>
     {% endfor %}
 </nav>
 <form method="get" class="panel approval-filters">
     <input type="hidden" name="state" value="{{ state }}">
+    {% if profile_origin %}<input type="hidden" name="origin" value="{{ profile_origin }}">{% endif %}
     <div class="field"><label for="q">{{ tr("Search customers") }}</label><input type="search" id="q" name="q" maxlength="150" value="{{ filters.q }}"></div>
     {{ select_field('Action type', 'kind', [('', 'All types'), ('call', 'Call'), ('meeting', 'Meeting'), ('message', 'Message'), ('other', 'Other')], filters.kind) }}
     {{ select_field('Requested operation', 'operation', [('', 'All operations'), ('schedule', 'Schedule'), ('record', 'Record'), ('reschedule', 'Reschedule'), ('completed', 'Completion'), ('cancelled', 'Cancellation'), ('no_show', 'No Show')], filters.operation) }}
@@ -31,8 +33,8 @@
 </div>
 {% if page.pages > 1 %}
 <nav class="pagination" aria-label="{{ tr('Approvals') }}">
-    {% if page.has_prev %}<a href="{{ url_for('.index', state=state, page=page.prev_num, **filters) }}">{{ tr('Previous') }}</a>{% endif %}
-    {% if page.has_next %}<a href="{{ url_for('.index', state=state, page=page.next_num, **filters) }}">{{ tr('Next') }}</a>{% endif %}
+    {% if page.has_prev %}<a href="{{ url_for('.index', state=state, page=page.prev_num, origin=profile_origin or none, **filters) }}">{{ tr('Previous') }}</a>{% endif %}
+    {% if page.has_next %}<a href="{{ url_for('.index', state=state, page=page.next_num, origin=profile_origin or none, **filters) }}">{{ tr('Next') }}</a>{% endif %}
 </nav>
 {% endif %}
 {% endblock %}

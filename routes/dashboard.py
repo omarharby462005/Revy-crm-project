@@ -3,7 +3,8 @@ from flask_login import current_user, login_required
 
 from extensions import db
 from models import ActionApproval
-from services.action_approval import approval_query
+from services.action_approval import approval_query, expired_meeting
+from models.base import utc_storage_now
 from services.workspace_authorization import RECORDS, refresh_grant
 from utils.permissions import has_role
 
@@ -69,7 +70,8 @@ def render_workspace(template, section, title, *, statistics=False, **context):
         if grant is None:
             abort(403)
     pending_count = None if fragment else db.session.scalar(
-        approval_query(current_user).where(ActionApproval.state == "pending").with_only_columns(db.func.count()))
+        approval_query(current_user).where(ActionApproval.state == "pending", ~expired_meeting(utc_storage_now()))
+        .with_only_columns(db.func.count()))
     page = render_template(
         template, section=section, title=title, navigation=navigation,
         role_label=ROLE_LABELS[current_user.role], live=live, live_fragment=fragment, live_record=live_record,

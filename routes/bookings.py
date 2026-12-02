@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta
 
 from flask import Blueprint, abort, request, url_for
 from flask_login import current_user
-from sqlalchemy import not_, or_
+from sqlalchemy import func, not_, or_
 from sqlalchemy.orm import selectinload
 
 from extensions import db
@@ -13,7 +13,7 @@ from models.base import utc_storage_now
 from routes.dashboard import render_workspace
 from routes.leads import ALL_ROLES, TEAM_ROLES, _id, _options, _save, prevent_caching
 from services.agent_service import booking_contexts
-from services.action_approval import pending_approvals
+from services.action_approval import approval_query, deadline_start, expired_meeting, pending_approvals
 from services.booking_service import (
     ACTIONS, SOURCES, STATUSES, TYPES, change_booking, claim_booking, create_human_action, is_overdue,
 )
@@ -34,6 +34,7 @@ from utils.return_context import return_url
 
 bookings = Blueprint("bookings", __name__)
 bookings.after_request(prevent_caching)
+APPROVAL_STATUSES = {"pending": "Pending Approval", "denied": "Denied", "expired": "Expired"}
 
 
 def _phone_search(value):
@@ -60,6 +61,19 @@ def _list(incoming=False):
                ("q", "type", "source", "status", "from_date", "to_date", "employee", "team", "sort")}
     error = None
     history = legacy_actions(actor)
+    proposals = approval_query(actor)
+    proposal_time = func.coalesce(deadline_start(), ActionApproval.original["start_at"].as_string())
+    now = utc_storage_now()
+    selected_status = filters["status"]
+    expired = expired_meeting(now)
+    if selected_status in APPROVAL_STATUSES:
+        query = query.where(False)
+        proposals = proposals.where(expired if selected_status == "expired" else
+                                    (ActionApproval.state == selected_status) & ~expired)
+    elif selected_status:
+        proposals = proposals.where(False)
+    else:
+        proposals = proposals.where(ActionApproval.state == "pending")
     if filters["q"]:
         match = customer_search(filters["q"][:150])
         query = query.where(Booking.lead.has(match))
@@ -83,6 +97,8 @@ def _list(incoming=False):
             instant = cairo_day_start(day)
             query = query.where(Booking.start_at >= instant if key == "from_date" else Booking.start_at < instant)
             history = history.where(Activity.occurred_at >= instant if key == "from_date" else Activity.occurred_at < instant)
+            proposals = proposals.where(proposal_time >= instant.isoformat() if key == "from_date"
+                                        else proposal_time < instant.isoformat())
         if filters["from_date"] and filters["to_date"] and filters["from_date"] > filters["to_date"]:
             raise ValueError
     except (ValueError, OverflowError):
@@ -111,7 +127,7 @@ def _list(incoming=False):
             Lead.id.in_([booking.lead_id for booking in page.items]),
         ))}
     title = "Shared Inbox" if incoming else "My Actions" if not manages else "Actions"
-    pending = pending_approvals(actor)
+    pending = proposals.order_by(ActionApproval.submitted_at.desc(), ActionApproval.id.desc())
     if filters["q"]:
         pending = pending.where(customer_search(filters["q"][:150]))
     if filters["type"]:
@@ -120,12 +136,17 @@ def _list(incoming=False):
         pending = pending.where(Lead.team_id == int(filters["team"]))
     if filters["employee"]:
         pending = pending.where(Lead.assigned_user_id == int(filters["employee"]))
-    pending_rows = [] if incoming or error else db.session.scalars(pending.limit(20)).all()
+    if filters["source"]:
+        source = ActionApproval.booking.has(Booking.source == filters["source"])
+        pending = pending.where(or_(source, ActionApproval.booking_id.is_(None))
+                                if filters["source"] == "manual" else source)
+    pending_rows = [] if incoming or error else db.session.scalars(pending.options(
+        selectinload(ActionApproval.lead)).limit(20)).all()
     return render_workspace("bookings/list.html", "inbox" if incoming else "bookings", title,
                             incoming=incoming, admin=admin, page=page, filters=filters, error=error,
                             pending_actions=pending_rows,
                             authorization_records=[("leads", row.lead_id) for row in pending_rows],
-                            teams=teams, employees=employees, sources=SOURCES, statuses=STATUSES,
+                            teams=teams, employees=employees, sources=SOURCES, statuses=STATUSES | APPROVAL_STATUSES,
                             types=TYPES, legacy_types=LEGACY_TYPES,
                             overdue_ids={item.id for item in page.items if isinstance(item, Booking)
                                          and is_overdue(item, utc_storage_now())},
@@ -162,7 +183,7 @@ def _retry_values(values, *, lead_id=None, booking_id=None, operation=None):
     retry = request.args.get("retry")
     if not retry:
         return values
-    from routes.approvals import may_resubmit
+    from routes.approvals import may_replace, may_resubmit
     from services.action_approval import approval_query
 
     try:
@@ -176,7 +197,7 @@ def _retry_values(values, *, lead_id=None, booking_id=None, operation=None):
         abort(404)
     pending = db.session.scalar(db.select(ActionApproval.pending_booking_id).where(
         ActionApproval.pending_booking_id == booking_id)) if booking_id is not None else None
-    if not may_resubmit(row, current_user, {pending}):
+    if not (may_resubmit(row, current_user, {pending}) or may_replace(row, current_user)):
         abort(404)
     proposal = row.proposal
     values.update(type=proposal["kind"], action_mode=proposal.get("mode"), classification=proposal.get("classification"),
@@ -240,7 +261,8 @@ def create():
             current_user.id, lead.id, values.get("type"), _appointment(values), values.get("description", ""),
             mode=values.get("action_mode", "scheduled"), classification=values.get("classification"),
             request_key=values.get("request_key"),
-            outcome=values.get("outcome", ""), approval_note=values.get("approval_note", "")),
+            outcome=values.get("outcome", ""), approval_note=values.get("approval_note", ""),
+            replace_id=_id(request.args["replace"]) if request.args.get("replace") else None),
 
                      back, form, section="calendar" if calendar_back else "bookings")
     return form()
@@ -294,9 +316,11 @@ def detail(booking_id):
     if origin_back:
         calendar_args["origin"] = origin
     back = calendar_back or origin_back or url_for(".incoming" if claimable else ".index")
+    pending = db.session.scalar(pending_approvals(current_user, booking_id=booking.id).limit(1)) if profile else None
     return render_workspace("bookings/detail.html", "calendar" if calendar_back else "inbox" if claimable else "bookings",
                             "Action details", back=back, calendar_args=calendar_args,
                             booking=booking, profile=profile, actions=actions, claimable=claimable,
+                            pending_request=pending, origin=origin if origin_back else None,
                             sources=SOURCES, statuses=STATUSES, cairo=from_utc_storage,
                             overdue=is_overdue(booking, utc_storage_now()),
                             ai_contexts=booking_contexts(booking.lead_id) if profile and booking.source == "ai_agent" else ())
@@ -315,7 +339,8 @@ def lifecycle(booking_id, operation):
     origin = request.args.get("origin")
     if return_url("action", origin, lead_id=booking.lead_id):
         calendar_args["origin"] = origin
-    back = url_for(".detail", booking_id=booking_id, **calendar_args)
+    back = (return_url("action", origin, lead_id=booking.lead_id, profile_only=True)
+            or url_for(".detail", booking_id=booking_id, **calendar_args))
     local = from_utc_storage(booking.start_at)
     values = request.form if request.method == "POST" else {
         "date": local.date().isoformat(), "time": local.time().isoformat(), "description": booking.description or "",
@@ -343,7 +368,10 @@ def lifecycle(booking_id, operation):
 @require_roles(*TEAM_ROLES)
 def claim(booking_id):
     calendar_back, calendar_args = _calendar_context()
-    destination = calendar_back or url_for(".incoming")
+    origin = request.args.get("origin")
+    booking_query = scoped_query(current_user, Booking).where(Booking.id == booking_id, incoming_bookings())
+    lead_id = db.session.scalar(booking_query.with_only_columns(Booking.lead_id)) if origin else None
+    destination = calendar_back or return_url("action", origin, lead_id=lead_id) or url_for(".incoming")
     section = "calendar" if calendar_back else "inbox"
     if request.method == "POST":
         def operation():
@@ -352,7 +380,7 @@ def claim(booking_id):
                           employee_id=_id(employee) if employee else None)
 
         return _save(operation, destination, section=section)
-    booking = db.session.scalar(scoped_query(current_user, Booking).where(Booking.id == booking_id, incoming_bookings()))
+    booking = db.session.scalar(booking_query)
     if booking is None:
         abort(404)
     teams, employees = _options()

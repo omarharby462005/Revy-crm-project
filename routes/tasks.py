@@ -47,7 +47,12 @@ def _profile_ids(ids):
 
 def _context(lead_id=None):
     if request.args.get("origin") == "profile" and lead_id and lead_id in _profile_ids([lead_id]):
-        return url_for("leads.detail", lead_id=lead_id, section="tasks"), {"origin": "profile"}
+        from utils.return_context import return_url
+
+        token = request.args.get("return_origin")
+        back = return_url("action", token, lead_id=lead_id, profile_only=True)
+        context = {"origin": "profile", **({"return_origin": token} if back else {})}
+        return back or url_for("leads.detail", lead_id=lead_id, section="tasks"), context
     raw = request.args.get("filters", "")
     if raw and len(raw) <= 1000:
         try:
@@ -207,7 +212,7 @@ def mutate(task_id, action):
     if request.method == "POST" and task.status not in ACTIVE:
         abort(409, "Task changed. Reload before trying again.")
     destination, context = _context(task.lead_id)
-    back = url_for(".detail", task_id=task.id, **context)
+    back = destination if context.get("origin") == "profile" else url_for(".detail", task_id=task.id, **context)
     local = from_utc_storage(task.due_at)
     values = request.form if request.method == "POST" else {
         "title": task.title, "description": task.description or "", "priority": task.priority,

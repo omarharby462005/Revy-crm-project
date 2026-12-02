@@ -1,7 +1,7 @@
 from datetime import datetime
 import re
 
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db
@@ -11,6 +11,54 @@ from services.activity_service import validate_description
 from services.lead_service import LeadAccessError, LeadChangeError, _locked, lock_lead_for_edit
 from services.notification_service import _admins, _emit, _managers
 from utils.permissions import can_mutate_locked_booking, scoped_query
+
+
+def deadline_start():
+    return ActionApproval.proposal["start_at"].as_string()
+
+
+def expired_meeting(now):
+    return and_(ActionApproval.state == "pending", ActionApproval.operation.in_(("schedule", "reschedule")),
+                ActionApproval.proposal["kind"].as_string() == "meeting", deadline_start() <= now.isoformat())
+
+
+def approval_state(row, now=None):
+    if (row.state == "pending" and row.operation in ("schedule", "reschedule")
+            and row.proposal["kind"] == "meeting"
+            and datetime.fromisoformat(row.proposal["start_at"]) <= (now or utc_storage_now())):
+        return "expired"
+    return row.state
+
+
+def approval_deadline_passed(row, now=None):
+    return (row.operation in ("schedule", "reschedule")
+            and datetime.fromisoformat(row.proposal["start_at"]) <= (now or utc_storage_now()))
+
+
+def process_due_approvals(logger):
+    """Use one transaction per request so a failed request cannot block the queue."""
+    last_id = 0
+    cutoff = utc_storage_now().isoformat()
+    while True:
+        ids = db.session.scalars(select(ActionApproval.id).where(
+            ActionApproval.id > last_id, ActionApproval.state == "pending",
+            ActionApproval.operation.in_(("schedule", "reschedule")),
+            ActionApproval.proposal["kind"].as_string().in_(("call", "message", "other")),
+            deadline_start() <= cutoff,
+        ).order_by(ActionApproval.id).limit(100)).all()
+        db.session.remove()
+        if not ids:
+            return
+        for request_id in ids:
+            try:
+                decide(None, request_id, "approved", "Automatically approved at the requested start time.")
+                db.session.commit()
+            except Exception as exc:
+                db.session.rollback()
+                logger.warning("Automatic approval deferred for request %s (%s)", request_id, type(exc).__name__)
+            finally:
+                db.session.remove()
+        last_id = ids[-1]
 
 
 def approval_query(actor):
@@ -66,7 +114,7 @@ def notify_stale(lead, booking):
               lead=lead.id)
 
 
-def submit(action, actor, lead, *, proposal, note, key, booking=None):
+def submit(action, actor, lead, *, proposal, note, key, booking=None, replace_id=None):
     note = _note(note)
     if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key):
         raise LeadChangeError("Reload the form to start a new request.")
@@ -83,6 +131,24 @@ def submit(action, actor, lead, *, proposal, note, key, booking=None):
     existing = db.session.scalar(lookup)
     if existing is not None:
         return replay(existing)
+    if replace_id is None and action == "reschedule":
+        replace_id = db.session.scalar(select(ActionApproval.id).where(
+            ActionApproval.pending_booking_id == booking_id).with_for_update())
+    if replace_id is not None:
+        previous = _locked(ActionApproval, {replace_id}).get(replace_id)
+        if (previous is None or previous.state != "pending" or previous.operation != action
+                or action not in ("schedule", "reschedule") or previous.requester_id != actor.id
+                or previous.lead_id != lead.id or previous.booking_id != booking_id
+                or previous.proposal["kind"] != proposal["kind"]
+                or (booking is not None and _effective_revision(booking) != previous.original)):
+            raise LeadChangeError("This request cannot be replaced.")
+        if (previous.proposal["kind"] != "meeting"
+                and datetime.fromisoformat(previous.proposal["start_at"]) <= utc_storage_now()):
+            raise LeadChangeError("The current request has reached its approval deadline.")
+        previous.state, previous.pending_booking_id = "superseded", None
+        previous.decisions = [*previous.decisions, {"state": "superseded", "reviewer": actor.id,
+                             "reviewer_role": actor.role, "at": utc_storage_now().isoformat(), "note": note}]
+        db.session.flush()
     row = ActionApproval(lead_id=lead.id, requester_id=actor.id, submitted_team_id=lead.team_id,
                          request_key=key, operation=action, booking_id=booking_id,
                          pending_booking_id=booking_id, proposal=proposal, note=note,
@@ -109,13 +175,19 @@ def decide(actor_id, request_id, decision, note, *, override=False):
     if decision not in ("approved", "denied"):
         raise LeadChangeError("Choose approval or denial.")
     note = _note(note)
+    identity = db.session.execute(select(ActionApproval.lead_id, ActionApproval.requester_id)
+                                  .where(ActionApproval.id == request_id)).one_or_none()
+    if identity is None:
+        raise LeadAccessError("This approval request is unavailable.")
+    system = actor_id is None
+    _locked(User, {identity.requester_id} if system else {identity.requester_id, actor_id})
+    actor, lead = lock_lead_for_edit(identity.requester_id if system else actor_id, identity.lead_id)
     row = _locked(ActionApproval, {request_id}).get(request_id)
     if row is None:
         raise LeadAccessError("This approval request is unavailable.")
-    actor, lead = lock_lead_for_edit(actor_id, row.lead_id)
-    if actor.role not in ("admin", "manager") or (
+    if not system and (actor.role not in ("admin", "manager") or (
         actor.role == "manager" and (actor.team_id is None or actor.team_id != lead.team_id or override)
-    ):
+    )):
         raise LeadAccessError("This approval request is unavailable.")
     if override:
         if (actor.role != "admin" or row.state == "pending" or row.state == decision or not row.decisions
@@ -124,6 +196,17 @@ def decide(actor_id, request_id, decision, note, *, override=False):
     elif row.state != "pending":
         raise LeadChangeError("This request has already been decided.")
     booking = _locked(Booking, {row.booking_id} if row.booking_id else set()).get(row.booking_id)
+    timed = row.operation in ("schedule", "reschedule")
+    due = approval_deadline_passed(row)
+    meeting = timed and row.proposal["kind"] == "meeting"
+    if system and (override or decision != "approved" or not due or meeting):
+        raise LeadChangeError("This request is unavailable for automatic approval.")
+    if due and meeting and decision == "approved":
+        raise LeadChangeError("The meeting approval has expired. Decline it or request a new time.")
+    if due and not meeting and row.state == "pending" and not system:
+        raise LeadChangeError("This request has reached its automatic approval deadline.")
+    if due and decision == "approved" and not system:
+        raise LeadChangeError("The proposed start has passed. Submit a new request.")
     if override and booking is not None and db.session.scalar(select(ActionApproval.id).where(
         ActionApproval.pending_booking_id == booking.id, ActionApproval.id != row.id,
     ).with_for_update()):
@@ -154,8 +237,6 @@ def decide(actor_id, request_id, decision, note, *, override=False):
             if db.session.scalar(select(Booking.id).where(Booking.human_request_key == row.request_key)):
                 raise LeadChangeError("This request key already belongs to an effective action.")
             start = datetime.fromisoformat(proposal["start_at"])
-            if row.operation == "schedule" and start <= utc_storage_now():
-                raise LeadChangeError("The proposed start has passed. Submit a new request.")
             result = _new_booking(lead, author, proposal["kind"], start, proposal["description"],
                                   mode=proposal["mode"], classification=proposal["classification"],
                                   outcome=proposal["outcome"], approval=attribution, request_key=row.request_key)
@@ -165,13 +246,14 @@ def decide(actor_id, request_id, decision, note, *, override=False):
                     or _effective_revision(booking) != row.original):
                 raise LeadChangeError("The effective action has changed. Submit a new request.")
             start = datetime.fromisoformat(proposal["start_at"]) if proposal.get("start_at") else None
-            if start is not None and start <= utc_storage_now():
-                raise LeadChangeError("The proposed start has passed. Submit a new request.")
+            if system:
+                _require_eligible_owner(lead)
             result = _apply_booking_change(author, lead, booking, row.operation, start, proposal["outcome"],
                                            approval=attribution, performed_at=row.submitted_at)
     row.state, row.pending_booking_id = decision, None
     row.decisions = [*row.decisions, {
-        "state": decision, "reviewer": actor.id, "reviewer_role": actor.role, "note": note,
+        "state": decision, "reviewer": None if system else actor.id,
+        "reviewer_role": "system" if system else actor.role, "note": note,
         "at": utc_storage_now().isoformat(), "override": override,
         "result": effective_state(result) if result else None,
         "revision": result.updated_at.isoformat() if result else None,
@@ -182,5 +264,6 @@ def decide(actor_id, request_id, decision, note, *, override=False):
         recipients.extend(_reviewers(lead))
     _emit("action_approval", f"{row.id}:decision:{len(row.decisions)}", recipients,
           "Action request approved" if decision == "approved" else "Action request denied",
-          f"{row.operation.replace('_', ' ').capitalize()} · {actor.name} · {note}", actor=actor.id, lead=lead.id)
+          f"{row.operation.replace('_', ' ').capitalize()} · {note if system else actor.name + ' · ' + note}",
+          actor=None if system else actor.id, lead=lead.id)
     return row
