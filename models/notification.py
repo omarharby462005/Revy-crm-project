@@ -16,7 +16,7 @@ class Notification(db.Model):
             "unclaimed_lead", "unclaimed_booking", "assignment", "reassignment", "lead_returned",
             "closed_lead_returned", "assigned_ai_booking", "booking_rescheduled", "booking_cancelled",
             "booking_reminder", "task_assigned", "task_overdue", "action_overdue", "customer_reopened",
-            "action_approval", validate_strings=True,
+            "action_approval", "customer_closed", validate_strings=True,
         ),
         nullable=False,
     )

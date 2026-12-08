@@ -199,6 +199,10 @@ summary::-webkit-details-marker { display: none; }
 .notification-panel .notification-list { max-height: min(55vh, 440px); overflow: auto; }
 .notification-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 9px; padding: 10px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .notification-item--unread { background: var(--indigo-soft); box-shadow: inset 3px 0 var(--accent-text); }
+.notification-item--won { background: var(--green-soft); }
+.notification-item--lost { background: var(--red-soft); }
+.notification-item--won strong { color: var(--green); }
+.notification-item--lost strong { color: var(--red); }
 .notification-item p { margin: 2px 0; white-space: pre-wrap; }
 .notification-item small, .live-status { color: var(--muted); }
 .notification-item .row-actions { grid-column: 2; }

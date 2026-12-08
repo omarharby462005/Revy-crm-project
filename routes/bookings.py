@@ -359,7 +359,9 @@ def lifecycle(booking_id, operation):
                                             value=values.get("description", "") if operation == "description" else _appointment(values),
                                             outcome=values.get("outcome", ""),
                                             approval_note=values.get("approval_note", ""),
-                                            request_key=values.get("request_key")),
+                                            request_key=values.get("request_key"),
+                                            replace_id=_id(request.args["replace"]) if request.args.get("replace") else None,
+                                            replace_pending=False),
                      calendar_back or back, form, section="calendar" if calendar_back else "bookings")
     return form()
 

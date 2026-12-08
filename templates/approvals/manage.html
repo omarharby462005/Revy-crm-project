@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% from "components/ui.html" import icon, notice, select_field %}
+{% block content %}
+<dialog open data-organization-dialog data-return-to="{{ back }}" class="overlay drawer" aria-labelledby="request-title">
+    <header><h2 id="request-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
+    <form method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="overlay-body org-fields">
+            <p>{{ tr('Customer phone') }} <strong><bdi>{{ approval.lead.phone_number }}</bdi></strong></p>
+            {% if error %}{{ notice(error, 'error') }}{% endif %}
+            {% if operation == 'withdraw' %}
+                <p>{{ tr('The original approved action will return to Calendar.' if approval.operation == 'reschedule' else 'The pending action will be removed.' if approval.operation == 'schedule' else 'The underlying action will remain unchanged.') }}</p>
+            {% else %}
+                <input type="hidden" name="request_key" value="{{ values.get('request_key', '') }}">
+                {% if approval.operation in ('schedule', 'record') %}
+                    {{ select_field('Type', 'kind', [('call', 'Call'), ('meeting', 'Meeting'), ('message', 'Message'), ('other', 'Other')], values.get('kind')) }}
+                    {{ select_field('Classification', 'classification', [('', 'None'), ('whatsapp', 'WhatsApp'), ('messenger', 'Messenger'), ('demo', 'Demo')], values.get('classification')) }}
+                    <div class="field"><label for="request-description">{{ tr('Description') }}</label><textarea id="request-description" name="description" dir="auto" rows="4">{{ values.get('description', '') }}</textarea></div>
+                {% endif %}
+                {% if approval.operation in ('schedule', 'reschedule', 'record') %}
+                    <div class="field"><label for="request-date">{{ tr('Start or occurrence date (Cairo)') }}</label><input id="request-date" type="date" name="date" value="{{ values.get('date', '') }}" required></div>
+                    <div class="field"><label for="request-time">{{ tr('Start time (Cairo)') }}</label><input id="request-time" type="time" step="any" name="time" value="{{ values.get('time', '') }}" required></div>
+                {% endif %}
+                {% if approval.operation in ('record', 'completed', 'cancelled', 'no_show') %}
+                    <div class="field"><label for="request-outcome">{{ tr('Outcome') }}</label><textarea id="request-outcome" name="outcome" dir="auto" rows="3">{{ values.get('outcome', '') }}</textarea></div>
+                {% endif %}
+                <div class="field"><label for="request-note">{{ tr('Request note') }}</label><textarea id="request-note" name="note" dir="auto" rows="3" maxlength="4000" required>{{ values.get('note', '') }}</textarea></div>
+            {% endif %}
+        </div>
+        <footer class="row-actions">
+            <button class="button {{ 'button--danger' if operation == 'withdraw' else 'button--primary' }}" type="submit">{{ tr('Withdraw Request' if operation == 'withdraw' else 'Save changes') }}</button>
+            <a class="button button--secondary" href="{{ back }}">{{ tr('Cancel') }}</a>
+        </footer>
+    </form>
+</dialog>
+{% endblock %}

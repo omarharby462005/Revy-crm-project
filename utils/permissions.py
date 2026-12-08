@@ -269,7 +269,7 @@ def _scope(actor, model):
         return and_(
             recipient,
             or_(Notification.type != "action_overdue", valid_overdue),
-            or_(Notification.type != "action_approval", role != "manager",
+            or_(Notification.type.not_in(("action_approval", "customer_closed")), role != "manager",
                 and_(inbox_manager, Notification.lead.has(Lead.team_id == team_id))),
             ~Notification.deduplication_key.startswith("obsolete:"),
             or_(Notification.type != "unclaimed_lead",

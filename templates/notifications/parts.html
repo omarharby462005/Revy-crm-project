@@ -12,7 +12,7 @@
 {% macro entries_list(entries, cairo, view=none, kind=none) %}
 <ul class="notification-list">
 {% for row, copy, target in entries %}
-    <li class="notification-item{% if not row.read_at %} notification-item--unread{% endif %}">
+    <li class="notification-item{% if not row.read_at %} notification-item--unread{% endif %}{% if row.type == 'customer_closed' %} notification-item--{{ 'won' if row.title == 'Closed Won' else 'lost' }}{% endif %}">
         <span class="notification-icon">{{ icon('calendar' if row.booking_id else 'check' if row.task_id else 'inbox', 18) }}</span>
         <div>
             <strong>{{ tr(copy[0]) }}{% if not row.read_at %}<span class="sr-only"> {{ tr('(unread)') }}</span>{% endif %}</strong>

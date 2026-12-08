@@ -4,7 +4,7 @@ from sqlalchemy.exc import IntegrityError
 from extensions import db
 from models import Activity, Booking, Lead, Message, Team, Task, User
 from models.base import utc_storage_now
-from services.notification_service import customer_recipients, customer_reopened, lead_created, ownership_changed
+from services.notification_service import customer_closed, customer_recipients, customer_reopened, lead_created, ownership_changed
 from utils.permissions import (
     belongs_to_sales_team, can_edit_lead_profile, can_manage_lead_ownership, eligible_team_member, get_scoped_or_404,
     has_role,
@@ -220,9 +220,11 @@ def change_sales_status(actor_id, lead_id, status, *, operation="lead"):
         reopen_customer(lead, actor, "manual")
         return
     if lead.sales_status != status:
-        _audit(lead, actor, "sales_status_changed", {"previous": lead.sales_status, "new": status})
+        event = _audit(lead, actor, "sales_status_changed", {"previous": lead.sales_status, "new": status})
         lead.sales_status = status
         db.session.flush()
+        if actor.role == "salesperson" and status in ("closed_won", "closed_lost"):
+            customer_closed(lead, actor, event)
 
 
 def has_eligible_ownership(lead, *, allow_shared=True):

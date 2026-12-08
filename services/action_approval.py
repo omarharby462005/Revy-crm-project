@@ -114,7 +114,7 @@ def notify_stale(lead, booking):
               lead=lead.id)
 
 
-def submit(action, actor, lead, *, proposal, note, key, booking=None, replace_id=None):
+def submit(action, actor, lead, *, proposal, note, key, booking=None, replace_id=None, replace_pending=True):
     note = _note(note)
     if not isinstance(key, str) or not re.fullmatch(r"[a-f0-9]{32}", key):
         raise LeadChangeError("Reload the form to start a new request.")
@@ -131,19 +131,18 @@ def submit(action, actor, lead, *, proposal, note, key, booking=None, replace_id
     existing = db.session.scalar(lookup)
     if existing is not None:
         return replay(existing)
-    if replace_id is None and action == "reschedule":
+    if replace_pending and replace_id is None and action == "reschedule":
         replace_id = db.session.scalar(select(ActionApproval.id).where(
             ActionApproval.pending_booking_id == booking_id).with_for_update())
     if replace_id is not None:
         previous = _locked(ActionApproval, {replace_id}).get(replace_id)
         if (previous is None or previous.state != "pending" or previous.operation != action
-                or action not in ("schedule", "reschedule") or previous.requester_id != actor.id
+                or previous.requester_id != actor.id
                 or previous.lead_id != lead.id or previous.booking_id != booking_id
-                or previous.proposal["kind"] != proposal["kind"]
+                or (action not in ("schedule", "record") and previous.proposal["kind"] != proposal["kind"])
                 or (booking is not None and _effective_revision(booking) != previous.original)):
             raise LeadChangeError("This request cannot be replaced.")
-        if (previous.proposal["kind"] != "meeting"
-                and datetime.fromisoformat(previous.proposal["start_at"]) <= utc_storage_now()):
+        if previous.proposal["kind"] != "meeting" and approval_deadline_passed(previous):
             raise LeadChangeError("The current request has reached its approval deadline.")
         previous.state, previous.pending_booking_id = "superseded", None
         previous.decisions = [*previous.decisions, {"state": "superseded", "reviewer": actor.id,
@@ -169,6 +168,66 @@ def submit(action, actor, lead, *, proposal, note, key, booking=None, replace_id
     return row
 
 
+def _lock_requester_revision(actor_id, request_id):
+    identity = db.session.execute(select(ActionApproval.lead_id, ActionApproval.requester_id)
+                                  .where(ActionApproval.id == request_id)).one_or_none()
+    if identity is None or identity.requester_id != actor_id:
+        raise LeadAccessError("This approval request is unavailable.")
+    actor, lead = lock_lead_for_edit(actor_id, identity.lead_id)
+    row = _locked(ActionApproval, {request_id}).get(request_id)
+    if actor.role != "salesperson" or row is None:
+        raise LeadAccessError("This approval request is unavailable.")
+    if row.state != "pending":
+        if row.state == "approved" and row.operation == "schedule":
+            raise LeadChangeError("This action was approved. Open the scheduled action to request cancellation.")
+        raise LeadChangeError("This request has already changed. Reload and try again.")
+    if row.proposal["kind"] != "meeting" and approval_deadline_passed(row):
+        raise LeadChangeError("This request has reached its automatic approval deadline.")
+    booking = _locked(Booking, {row.booking_id} if row.booking_id else set()).get(row.booking_id)
+    if row.booking_id is not None and not can_mutate_locked_booking(actor, lead, booking, row.operation):
+        raise LeadAccessError("This approval request is unavailable.")
+    return actor, lead, row, booking
+
+
+def edit_request(actor_id, request_id, values, key):
+    from services.booking_service import CLASSIFICATIONS, _fields, _require_eligible_owner, _storage_start
+
+    actor, lead, row, booking = _lock_requester_revision(actor_id, request_id)
+    _require_eligible_owner(lead)
+    proposal = dict(row.proposal)
+    if row.operation in ("schedule", "record"):
+        kind = values.get("kind")
+        proposal.update(kind=kind, description=_fields(kind, values.get("description", "")))
+        classification = values.get("classification") or None
+        if classification is not None and classification not in CLASSIFICATIONS.get(kind, ()):
+            raise LeadChangeError("Select a valid action mode and classification.")
+        proposal["classification"] = classification
+    if row.operation in ("schedule", "reschedule", "record"):
+        start = _storage_start(f"{values.get('date', '')}T{values.get('time', '')}", local=True)
+        now = utc_storage_now()
+        if (start > now) != (row.operation != "record"):
+            raise LeadChangeError("Choose a future start or a past occurrence, matching the action mode.")
+        if row.operation == "reschedule" and start == booking.start_at:
+            raise LeadChangeError("Select a different appointment start time.")
+        proposal["start_at"] = start.isoformat()
+    if row.operation in ("record", "completed", "cancelled", "no_show"):
+        proposal["outcome"] = validate_description(values.get("outcome", ""))
+    if row.operation in ("completed", "no_show"):
+        proposal.setdefault("reported_at", row.submitted_at.isoformat())
+    return submit(row.operation, actor, lead, proposal=proposal, note=values.get("note"), key=key,
+                  booking=booking, replace_id=row.id)
+
+
+def withdraw_request(actor_id, request_id):
+    actor, _, row, _ = _lock_requester_revision(actor_id, request_id)
+    row.state, row.pending_booking_id = "withdrawn", None
+    row.decisions = [*row.decisions, {"state": "withdrawn", "reviewer": actor.id,
+                     "reviewer_role": actor.role, "at": utc_storage_now().isoformat(),
+                     "note": "Withdrawn by requester"}]
+    db.session.flush()
+    return row
+
+
 def decide(actor_id, request_id, decision, note, *, override=False):
     from services.booking_service import _apply_booking_change, _new_booking, _require_eligible_owner
 
@@ -180,7 +239,8 @@ def decide(actor_id, request_id, decision, note, *, override=False):
     if identity is None:
         raise LeadAccessError("This approval request is unavailable.")
     system = actor_id is None
-    _locked(User, {identity.requester_id} if system else {identity.requester_id, actor_id})
+    # Requester mutations hold this lock before sending reviewer notifications.
+    _locked(User, {identity.requester_id})
     actor, lead = lock_lead_for_edit(identity.requester_id if system else actor_id, identity.lead_id)
     row = _locked(ActionApproval, {request_id}).get(request_id)
     if row is None:
@@ -248,8 +308,9 @@ def decide(actor_id, request_id, decision, note, *, override=False):
             start = datetime.fromisoformat(proposal["start_at"]) if proposal.get("start_at") else None
             if system:
                 _require_eligible_owner(lead)
+            performed_at = datetime.fromisoformat(proposal["reported_at"]) if proposal.get("reported_at") else row.submitted_at
             result = _apply_booking_change(author, lead, booking, row.operation, start, proposal["outcome"],
-                                           approval=attribution, performed_at=row.submitted_at)
+                                           approval=attribution, performed_at=performed_at)
     row.state, row.pending_booking_id = decision, None
     row.decisions = [*row.decisions, {
         "state": decision, "reviewer": None if system else actor.id,

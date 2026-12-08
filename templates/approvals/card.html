@@ -5,8 +5,8 @@
 {% set can_view_action = row.booking_id in visible_bookings %}
 {% set state = approval_state(row) %}
 {% set origin = profile_origin if row.lead_id in profile_origin_ids else origin %}
-{% set label = {'pending': 'Pending Approval', 'approved': 'Approved', 'denied': 'Denied', 'expired': 'Expired', 'superseded': 'Superseded'} %}
-{% set tone = {'pending': 'warning', 'approved': 'success', 'denied': 'danger', 'expired': 'danger', 'superseded': 'neutral'} %}
+{% set label = {'pending': 'Pending Approval', 'approved': 'Approved', 'denied': 'Denied', 'expired': 'Expired', 'superseded': 'Superseded', 'withdrawn': 'Withdrawn'} %}
+{% set tone = {'pending': 'warning', 'approved': 'success', 'denied': 'danger', 'expired': 'danger', 'superseded': 'neutral', 'withdrawn': 'neutral'} %}
 <article class="panel approval-card approval-card--{{ row.state }}" id="approval-{{ row.id }}">
     <header class="approval-header">
         <div class="approval-heading">
@@ -71,7 +71,7 @@
                     {% if decision.override %}<span>{{ tr('Admin override') }}</span>{% endif %}
                 </div>
                 <h4>{{ tr('Denial reason' if decision.state == 'denied' else 'Reviewer note') }}</h4>
-                <p dir="auto">{{ tr(decision.note) if decision.reviewer_role == 'system' else decision.note }}</p>
+                <p dir="auto">{{ tr(decision.note) if decision.reviewer_role == 'system' or decision.state == 'withdrawn' else decision.note }}</p>
             </li>
         {% endfor %}
         </ol>

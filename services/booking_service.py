@@ -254,7 +254,8 @@ def claim_booking(actor_id, booking_id, *, team_id=None, employee_id=None):
     change_ownership(actor_id, [lead_id], "claim", team_id=team_id, employee_id=employee_id, verify_lead=verify)
 
 
-def change_booking(actor_id, booking_id, operation, *, value="", outcome="", approval_note="", request_key=None):
+def change_booking(actor_id, booking_id, operation, *, value="", outcome="", approval_note="", request_key=None,
+                   replace_id=None, replace_pending=True):
     from services.action_approval import notify_stale, submit
 
     lead_id = db.session.scalar(select(Booking.lead_id).where(Booking.id == booking_id))
@@ -285,7 +286,8 @@ def change_booking(actor_id, booking_id, operation, *, value="", outcome="", app
         return submit(operation, actor, lead, proposal={
             "start_at": start.isoformat() if start else None, "outcome": outcome,
             "kind": booking.type,
-        }, note=approval_note, key=request_key, booking=booking)
+        }, note=approval_note, key=request_key, booking=booking, replace_id=replace_id,
+                      replace_pending=replace_pending)
     result = _apply_booking_change(actor, lead, booking, operation, start, outcome)
     notify_stale(lead, booking)
     return result

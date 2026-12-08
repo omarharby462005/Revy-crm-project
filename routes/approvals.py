@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta
+from uuid import uuid4
 
 from flask import Blueprint, abort, redirect, request, url_for
 from flask_login import current_user
@@ -9,7 +10,7 @@ from models import ActionApproval, Booking, Lead, Team, User
 from routes.dashboard import render_workspace
 from routes.leads import _save
 from services.action_approval import (approval_deadline_passed, approval_query, approval_state, decide,
-                                     effective_state, expired_meeting)
+                                     edit_request, effective_state, expired_meeting, withdraw_request)
 from services.action_queries import customer_search
 from utils.datetime_utils import cairo_day_start, from_utc_storage
 from utils.localization import localized_date
@@ -52,9 +53,16 @@ def may_replace(row, actor):
             and can_edit_lead_profile(actor, row.lead, actor.team))
 
 
+def may_manage_request(row, actor):
+    return (actor.role == "salesperson" and row.requester_id == actor.id and row.state == "pending"
+            and can_edit_lead_profile(actor, row.lead, actor.team)
+            and (row.proposal["kind"] == "meeting" or not approval_deadline_passed(row)))
+
+
 approvals.app_template_global("approval_state")(approval_state)
 approvals.app_template_global("may_replace_approval")(may_replace)
 approvals.app_template_global("approval_deadline_passed")(approval_deadline_passed)
+approvals.app_template_global("may_manage_request")(may_manage_request)
 
 
 def profile_return(token, lead_id):
@@ -75,6 +83,39 @@ def details(request_id):
                             authorization_records=[("leads", row.lead_id)])
 
 
+@approvals.route("/workspace/approvals/<int:request_id>/<any(edit,withdraw):operation>", methods=["GET", "POST"])
+@require_roles("salesperson")
+def manage(request_id, operation):
+    row = db.session.scalar(approval_query(current_user).where(ActionApproval.id == request_id))
+    if row is None:
+        abort(404)
+    origin = request.args.get("origin")
+    back = return_url("action", origin, lead_id=row.lead_id) or url_for(".index", state="all")
+    if request.method == "GET" and not may_manage_request(row, current_user):
+        abort(404)
+    values = dict(row.proposal, note=row.note, request_key=uuid4().hex)
+    if values.get("start_at"):
+        local = from_utc_storage(datetime.fromisoformat(values["start_at"]))
+        values.update(date=local.date().isoformat(), time=local.time().isoformat())
+    if request.method == "POST":
+        values = request.form
+
+    def form(error=None):
+        return render_workspace("approvals/manage.html", "approvals",
+                                "Edit Request" if operation == "edit" else "Withdraw Request",
+                                approval=row, operation=operation, values=values,
+                                back=back, error=error, authorization_records=[("leads", row.lead_id)])
+
+    if request.method == "GET":
+        return form()
+    if operation == "edit":
+        return _save(lambda: edit_request(current_user.id, request_id, values, values.get("request_key")),
+                     back, form, section="approvals")
+    recovery = (url_for("bookings.lifecycle", booking_id=row.booking_id, operation="cancelled", origin=origin)
+                if row.state == "approved" and row.operation == "schedule" and row.booking_id else back)
+    return _save(lambda: withdraw_request(current_user.id, request_id), recovery, section="approvals")
+
+
 @approvals.get("/workspace/approvals/<int:request_id>/resubmit")
 @require_roles("salesperson")
 def resubmit(request_id):
@@ -88,9 +129,9 @@ def resubmit(request_id):
         abort(404)
     origin = request.args.get("origin")
     params = {"retry": row.id, "origin": origin}
+    if replacing:
+        params["replace"] = row.id
     if row.operation in ("schedule", "record"):
-        if replacing:
-            params["replace"] = row.id
         return redirect(url_for("bookings.create", lead_id=row.lead_id, **params))
     return redirect(url_for("bookings.lifecycle", booking_id=row.booking_id, operation=row.operation, **params))
 

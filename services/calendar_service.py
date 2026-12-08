@@ -113,8 +113,6 @@ def calendar_records(actor, settings, first, end):
         value = settings[field]
         if value and value not in ("all", "current"):
             query = query.where(getattr(Booking, field) == value)
-    if settings["status"] == "current":
-        query = query.where(Booking.status.in_(("scheduled", "completed")))
     if settings["type"]:
         history = history.where(legacy_type() == settings["type"])
     if settings["source"] not in ("", "manual") or settings["status"] not in ("current", "all", "completed"):

@@ -33,6 +33,14 @@ def _admins():
     return db.session.scalars(select(User.id).where(User.is_active, User.role == "admin").order_by(User.id)).all()
 
 
+def customer_closed(lead, actor, event):
+    managers = _managers(lead.team_id) if lead.team_id is not None else []
+    _emit("customer_closed", event.id, [*managers, *_admins()],
+          "Closed Won" if lead.sales_status == "closed_won" else "Closed Lost",
+          f"{lead.customer_name or lead.phone_number} · {actor.name}", actor=actor.id, lead=lead.id,
+          created_at=event.occurred_at)
+
+
 def customer_recipients(lead):
     if lead.assigned_user_id is not None:
         employee = db.session.get(User, lead.assigned_user_id)
@@ -44,7 +52,8 @@ def _incoming(lead):
     return _managers() if lead.team_id is None and lead.assigned_user_id is None else []
 
 
-def _emit(kind, occurrence, recipients, title, message, *, actor=None, lead=None, booking=None, task=None):
+def _emit(kind, occurrence, recipients, title, message, *, actor=None, lead=None, booking=None, task=None,
+          created_at=None):
     recipients = sorted(set(recipients) - {actor})
     if not recipients:
         return
@@ -58,7 +67,8 @@ def _emit(kind, occurrence, recipients, title, message, *, actor=None, lead=None
         try:
             with db.session.begin_nested():
                 db.session.add(Notification(user_id=key, lead_id=lead, booking_id=booking, task_id=task,
-                                            type=kind, title=title, message=message, deduplication_key=identity))
+                                            type=kind, title=title, message=message, deduplication_key=identity,
+                                            created_at=created_at))
                 db.session.flush()
         except IntegrityError as exc:
             if exc.orig.args[0] != 1062:

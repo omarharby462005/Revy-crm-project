@@ -7,7 +7,7 @@
        {% if track %}style="--card-left:{{ item.left }}px;--lane:{{ item.lane }};--marker:{{ item.marker }}px"{% endif %}>
         <span class="calendar-card-heading"><time datetime="{{ item.local.isoformat() }}">{{ item.label }}</time> <span>{{ tr(booking.type|capitalize) }}</span></span>
         <strong>{{ booking.lead.phone_number }}</strong>
-        <span class="calendar-card-meta">{% if not item.proposal %}{{ booking_status(booking.status) }}{% endif %} <small>{{ tr(sources[booking.source]) }}</small>{% if (item.proposal or booking.status == 'scheduled') and booking.lead.sales_status in ('closed_won', 'closed_lost') %}{{ status('Closed Lead', 'danger') }}{% endif %}</span>
+        <span class="calendar-card-meta">{% if not item.proposal %}{{ booking_status(booking.status) }}{% endif %} <small>{{ tr(sources[booking.source]) }}</small>{% if booking.lead.sales_status in ('closed_won', 'closed_lost') %}{{ status('Closed Lead', 'danger') }}{% endif %}</span>
         {% if item.approval %}<small>{{ tr('Expired' if approval_state(item.approval) == 'expired' else 'Pending Reschedule' if item.proposal and item.approval.operation == 'reschedule' else 'Pending Approval') }}</small>{% endif %}
         {% if admin and not team_view %}<small>{{ booking.assigned_user.name if booking.assigned_user else tr('Unassigned team pool') if booking.lead.team_id else tr('Globally unclaimed') }}</small>{% endif %}
         {% if item.past_due and not item.proposal %}<small class="calendar-past-due">{{ tr('Overdue') }}</small>{% endif %}
@@ -49,7 +49,7 @@
         {% endif %}
         {{ select_field('Type', 'type', [('', 'All types'), ('call', 'Call'), ('meeting', 'Meeting'), ('message', 'Message'), ('other', 'Other')], settings.type) }}
         {{ select_field('Source', 'source', [('', 'All sources')] + sources.items()|list, settings.source) }}
-        {{ select_field('Status', 'status', [('current', 'Scheduled and completed'), ('all', 'All statuses')] + statuses.items()|list, settings.status) }}
+        {{ select_field('Status', 'status', [('current', 'All statuses')] + statuses.items()|list, 'current' if settings.status == 'all' else settings.status) }}
         <button class="button button--secondary" type="submit">{{ tr('Apply filters') }}</button>
     </form>
 </section>
