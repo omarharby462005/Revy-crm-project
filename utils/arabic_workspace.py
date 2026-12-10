@@ -102,6 +102,7 @@ WORKSPACE_ARABIC = {
     "This action was approved. Open the scheduled action to request cancellation.": "تمت الموافقة على الإجراء. افتح الإجراء المجدول لطلب إلغائه.",
     "This request has already changed. Reload and try again.": "تغير هذا الطلب بالفعل. أعد تحميل الصفحة وحاول مرة أخرى.",
     "Customer Closed": "إغلاق عميل",
+    "Hot Leads": "العملاء المهمون",
     "Select a different appointment start time.": "اختر وقت بدء مختلفًا للموعد.",
     "Request a new time": "اطلب موعدًا جديدًا",
     "Automatically approved at the requested start time.": "تمت الموافقة تلقائيًا عند حلول الموعد المطلوب.",

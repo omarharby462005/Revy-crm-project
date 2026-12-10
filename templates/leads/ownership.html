@@ -5,6 +5,7 @@
     <header><h2 id="ownership-title">{{ tr(title) }}</h2><a class="icon-button" href="{{ back }}" aria-label="{{ tr('Close') }}">{{ icon('close') }}</a></header>
     <form method="post" action="{{ url_for('leads.ownership', attention=attention, opportunity=opportunity) }}" data-ownership>
         {% if origin %}<input type="hidden" name="origin" value="{{ origin }}">{% endif %}
+        {% if list_origin %}<input type="hidden" name="list_origin" value="{{ list_origin }}">{% endif %}
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="action" value="{{ action }}">
         <input type="hidden" name="lead_id" value="{{ lead.id }}">

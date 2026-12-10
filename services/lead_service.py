@@ -209,7 +209,7 @@ def change_sales_status(actor_id, lead_id, status, *, operation="lead"):
     valid = (
         operation == "lead" and not converted and open_status and status in OPEN_STATUSES
         or operation == "opportunity" and converted and open_status and status in OPEN_STATUSES
-        or operation == "close" and converted and open_status and status in ("closed_won", "closed_lost")
+        or operation == "close" and open_status and status in ("closed_won", "closed_lost")
         or operation == "reopen" and not open_status and status == "follow_up"
     )
     if not valid:

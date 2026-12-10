@@ -67,7 +67,7 @@
         <td class="booking-preview" dir="auto">{{ booking.outcome|truncate(42) if booking.outcome else '—' }}</td>
         {% endif %}
         <td><div class="row-actions"><a href="{{ url_for('bookings.detail', booking_id=booking.id, origin=return_token('action')) }}">{{ tr('Details') }}</a>
-            {% if incoming %}<a href="{{ url_for('bookings.claim', booking_id=booking.id) }}">{{ tr('Claim') }}</a>{% endif %}</div></td>
+            {% if incoming %}<a href="{{ url_for('bookings.claim', booking_id=booking.id, origin=return_token('action')) }}">{{ tr('Claim') }}</a>{% endif %}</div></td>
     </tr>
     {% endif %}
     {% else %}

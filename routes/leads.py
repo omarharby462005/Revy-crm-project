@@ -14,6 +14,7 @@ from services.activity_service import (
 from services.agent_conversation import profile_conversation
 from services.agent_service import booking_contexts
 from services.booking_service import booking_summaries, is_overdue
+from services.hot_leads import has_meeting, meeting_summaries
 from services.lead_service import (
     BATCH_LIMIT, OPEN_STATUSES, SOURCES, STATUS_OPTIONS, DuplicateLeadError, LeadAccessError, LeadChangeError,
     change_ownership, change_sales_status, create_manual_lead,
@@ -21,6 +22,7 @@ from services.lead_service import (
 )
 from utils.datetime_utils import from_utc_storage, to_utc_storage, utc_now
 from utils.localization import localized_date, translate
+from utils.return_context import return_url
 from utils.permissions import (
     can_cancel_or_reschedule_booking, can_edit_lead_profile, can_manage_lead_ownership, can_record_booking_outcome,
     eligible_team_member, get_scoped_or_404, has_role,
@@ -82,7 +84,7 @@ def _legacy_filters():
 OPPORTUNITY_TABS = {"active": "Active", "closed_won": "Closed Won", "closed_lost": "Closed Lost", "all": "All"}
 
 
-def _page(inbox=False, attention=False):
+def _page(inbox=False, attention=False, hot=False):
     actor = current_user
     admin = has_role(actor, "admin")
     manages = has_role(actor, *TEAM_ROLES)
@@ -91,6 +93,8 @@ def _page(inbox=False, attention=False):
     filters["q"] = filters["q"][:150]
     score = interest_expression()
     query = scoped_query(actor, Lead)
+    if hot:
+        query = query.where(has_meeting())
     if attention:
         query = query.where(lead_needs_owner_attention())
     if filters["classification"] == "opportunity":
@@ -144,9 +148,9 @@ def _page(inbox=False, attention=False):
         per_page=10, max_per_page=10,
     )
 
-    view = "inbox" if inbox else "leads"
-    endpoint = ".inbox" if inbox else ".owner_attention" if attention else ".leads_index"
-    title = ("Owner attention" if attention else "Shared Inbox" if inbox else
+    view = "hot-leads" if hot else "inbox" if inbox else "leads"
+    endpoint = ".hot_leads" if hot else ".inbox" if inbox else ".owner_attention" if attention else ".leads_index"
+    title = ("Hot Leads" if hot else "Owner attention" if attention else "Shared Inbox" if inbox else
              "Leads" if admin else "Team Leads" if manages else "My Leads")
     incoming_ids = set()
     if manages and page.items:
@@ -157,6 +161,7 @@ def _page(inbox=False, attention=False):
         "leads/list.html", view, title, page=page, inbox=inbox, attention=attention, admin=admin,
         manages=manages, teams=teams, employees=employees, filters=filters, endpoint=endpoint,
         sort_options=SORT, statuses=STATUS_OPTIONS, open_statuses=OPEN_STATUSES,
+        hot=hot, meetings=meeting_summaries(actor, [lead.id for lead in page.items]) if hot else {},
         labels=dict(STATUS_OPTIONS), booking_labels=booking_summaries(actor, page.items),
         interest_score=interest_score, interest_band=interest_band, cairo=from_utc_storage,
         incoming_ids=incoming_ids,
@@ -199,6 +204,12 @@ def inbox():
 @require_roles(*ALL_ROLES)
 def leads_index():
     return _page()
+
+
+@leads.get("/workspace/hot-leads")
+@require_roles(*ALL_ROLES)
+def hot_leads():
+    return _page(hot=True)
 
 
 @leads.get("/workspace/leads/owner-attention")
@@ -261,8 +272,18 @@ def detail(lead_id):
     back = ".leads_index"
     if lead.team_id is None and has_role(current_user, "manager"):
         back = ".inbox"
+    list_origin = request.args.get("list_origin") or request.args.get("hot_origin")
+    list_back = return_url("action", list_origin, lead_id=lead_id)
+    list_views = {url_for(".hot_leads"): ("hot-leads", "Hot Leads"),
+                  url_for(".leads_index"): ("leads", "Leads"), url_for(".inbox"): ("inbox", "Inbox"),
+                  url_for(".owner_attention"): ("leads", "Owner attention")}
+    origin_view = list_views.get(list_back.split("?", 1)[0]) if list_back else None
+    if not origin_view:
+        list_origin = list_back = None
+        origin_view = (section_name, "Inbox" if back == ".inbox" else "Leads")
     return render_workspace(
-        "leads/detail.html", section_name, "Lead profile", lead=lead, score=score, band=interest_band(score),
+        "leads/detail.html", origin_view[0], "Lead profile",
+        lead=lead, score=score, band=interest_band(score), list_origin=list_origin, back_label=origin_view[1],
         labels=dict(STATUS_OPTIONS), statuses=STATUS_OPTIONS, open_statuses=OPEN_STATUSES, cairo=from_utc_storage,
         pending_actions=db.session.scalars(pending_approvals(current_user, lead_id=lead.id).limit(10)).all(),
         messages=profile_conversation(current_user, lead, retained_messages(current_user, lead_id)),
@@ -271,7 +292,7 @@ def detail(lead_id):
         transitions=timeline_details(page.items, translate=translate, format_date=localized_date)
         if section == "timeline" else {},
         may_edit=owns_visible_manual_activity, legacy_types=LEGACY_TYPES, is_overdue=is_overdue,
-        back=url_for(back, classification="opportunity" if lead.converted_at else "lead"), incoming=incoming, booking_summary=booking_summaries(current_user, [lead])[lead.id],
+        back=list_back or url_for(back, classification="opportunity" if lead.converted_at else "lead"), incoming=incoming, booking_summary=booking_summaries(current_user, [lead])[lead.id],
         can_reschedule=can_cancel_or_reschedule_booking, can_record_outcome=can_record_booking_outcome,
     )
 
@@ -345,10 +366,8 @@ def activity_form(lead_id, kind, activity_id=None, operation="edit"):
 
 
 def _profile_return(lead_id, **args):
-    from utils.return_context import return_url
-
     origin = request.args.get("origin") or request.form.get("origin")
-    return (return_url("action", origin, lead_id=lead_id, profile_only=True)
+    return (return_url("action", origin, lead_id=lead_id)
             or url_for(".detail", lead_id=lead_id, **args))
 
 
@@ -400,12 +419,10 @@ def ownership(attention=False, opportunity=False):
             record_filter=scope,
         )
 
-    from utils.return_context import return_url
-
     ids = request.form.getlist("lead_id")
     origin = request.form.get("origin")
     lead_id = int(ids[0]) if len(ids) == 1 and ids[0].isascii() and ids[0].isdecimal() and len(ids[0]) <= 19 else None
-    fallback = back
+    fallback = return_url("action", request.form.get("list_origin")) or back
     destination = lambda: return_url("action", origin, lead_id=lead_id) or fallback
     return _save(operation, destination(), success_back=destination if origin else None)
 
@@ -429,15 +446,15 @@ def ownership_form(lead_id, action, attention=False, opportunity=False):
     choices = actions[action]
     back = (url_for(".inbox") if action == "claim" else
             url_for(".owner_attention" if attention else ".leads_index"))
-    from utils.return_context import return_url
-
     origin = request.args.get("origin")
+    list_origin = request.args.get("list_origin")
     back = return_url("action", origin, lead_id=lead_id) or back
     return render_workspace(
         "leads/ownership.html", "inbox" if action == "claim" else "leads",
         {"claim": "Claim lead", "assign": "Assign or reassign lead", "transfer": "Transfer lead",
          "release": "Release to Shared Inbox"}[action],
-        lead=record, action=action, admin=admin, attention=attention, opportunity=opportunity, back=back, origin=origin,
+        lead=record, action=action, admin=admin, attention=attention, opportunity=opportunity, back=back,
+        origin=origin, list_origin=list_origin,
         teams=choices,
         employees=[user for user in employees if any(eligible_team_member(user, team) for team in choices)],
     )
@@ -453,16 +470,17 @@ def _ownership_scope(attention, opportunity):
 @require_roles(*ALL_ROLES)
 def sales_status(lead_id):
     get_scoped_or_404(current_user, Lead, lead_id)
+    origin = return_url("action", request.args.get("origin"), lead_id=lead_id)
     return _save(lambda: change_sales_status(current_user.id, lead_id, request.form.get("status")),
-                 _profile_return(lead_id) if request.form.get("from_profile") == "1"
-                 else url_for(".leads_index"))
+                 origin or (_profile_return(lead_id) if request.form.get("from_profile") == "1"
+                            else url_for(".leads_index")))
 
 
 @leads.route("/workspace/opportunities/<int:lead_id>/status/<operation>", methods=["GET", "POST"])
 @require_roles(*ALL_ROLES)
 def opportunity_status(lead_id, operation):
     lead = get_scoped_or_404(current_user, Lead, lead_id)
-    if (operation not in ("opportunity", "close", "reopen") or (operation != "reopen" and not lead.converted_at)
+    if (operation not in ("opportunity", "close", "reopen") or (operation == "opportunity" and not lead.converted_at)
             or not can_edit_lead_profile(current_user, lead, lead.team)
             or (operation == "reopen") == (lead.sales_status in OPEN_STATUSES)):
         abort(404)
@@ -477,7 +495,8 @@ def opportunity_status(lead_id, operation):
                                 options=options, error=error, back=back)
 
     if request.method == "POST":
-        if operation == "opportunity" and request.form.get("from_list") == "1":
+        if (operation == "opportunity" and request.form.get("from_list") == "1"
+                and not return_url("action", request.args.get("origin"), lead_id=lead_id)):
             back = url_for(".leads_index", classification="opportunity")
         return _save(lambda: change_sales_status(current_user.id, lead_id, request.form.get("status"),
                                                  operation=operation), back, form, section="leads")

@@ -3,7 +3,7 @@
 
 {% macro card(item, track=false) %}
     {% set booking = item.booking %}
-    <a class="calendar-card{% if track %} calendar-card--track{% endif %}{% if item.proposal %} calendar-card--proposal{% endif %}" href="{{ url_for('approvals.details', request_id=item.approval.id, origin=return_token('action')) if item.proposal else url_for('bookings.history_detail', activity_id=booking.id, calendar=calendar_query) if booking.legacy else url_for('bookings.detail', booking_id=booking.id, calendar=calendar_query) }}"
+    <a class="calendar-card{% if track %} calendar-card--track{% endif %}{% if item.proposal %} calendar-card--proposal{% endif %}" href="{{ url_for('approvals.details', request_id=item.approval.id, origin=return_token('action')) if item.proposal else url_for('bookings.history_detail', activity_id=booking.id, calendar=calendar_query) if booking.legacy else url_for('bookings.detail', booking_id=booking.id, calendar=calendar_query, origin=return_token('action')) }}"
        {% if track %}style="--card-left:{{ item.left }}px;--lane:{{ item.lane }};--marker:{{ item.marker }}px"{% endif %}>
         <span class="calendar-card-heading"><time datetime="{{ item.local.isoformat() }}">{{ item.label }}</time> <span>{{ tr(booking.type|capitalize) }}</span></span>
         <strong>{{ booking.lead.phone_number }}</strong>

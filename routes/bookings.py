@@ -337,10 +337,10 @@ def lifecycle(booking_id, operation):
         abort(404)
     calendar_back, calendar_args = _calendar_context()
     origin = request.args.get("origin")
-    if return_url("action", origin, lead_id=booking.lead_id):
+    origin_back = return_url("action", origin, lead_id=booking.lead_id)
+    if origin_back:
         calendar_args["origin"] = origin
-    back = (return_url("action", origin, lead_id=booking.lead_id, profile_only=True)
-            or url_for(".detail", booking_id=booking_id, **calendar_args))
+    back = origin_back or url_for(".detail", booking_id=booking_id, **calendar_args)
     local = from_utc_storage(booking.start_at)
     values = request.form if request.method == "POST" else {
         "date": local.date().isoformat(), "time": local.time().isoformat(), "description": booking.description or "",

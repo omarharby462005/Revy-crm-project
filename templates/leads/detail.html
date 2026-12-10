@@ -8,7 +8,7 @@
 {% include "approvals/pending.html" %}
 <header class="page-heading profile-heading">
     <div>
-        <a class="profile-back" href="{{ back }}">‹ {{ tr('Back to') }} {{ tr('Inbox') if lead.team_id is none and current_user.role == 'manager' else tr('Leads') }}</a>
+        <a class="profile-back" href="{{ back }}">‹ {{ tr('Back to') }} {{ tr(back_label) }}</a>
         <div class="profile-identity"><h1>{{ icon('person', 27) }} {{ lead.phone_number }}</h1>
             <button type="button" class="button button--secondary lead-copy" data-copy-phone="{{ lead.phone_number }}">{{ tr('Copy phone') }}</button>
         </div>
@@ -21,7 +21,7 @@
     </div>
     <div class="row-actions profile-actions">
         {% for action in actions %}
-        <a class="button button--secondary" href="{{ url_for('leads.ownership_form', lead_id=lead.id, action=action, attention=attention, opportunity=lead.converted_at is not none and not attention, origin=return_token('action')) }}">{{ tr('Place') if lead.converted_at and action == 'claim' else action|capitalize }}</a>
+        <a class="button button--secondary" href="{{ url_for('leads.ownership_form', lead_id=lead.id, action=action, attention=attention, opportunity=lead.converted_at is not none and not attention, origin=return_token('action'), list_origin=list_origin) }}">{{ tr('Place') if lead.converted_at and action == 'claim' else action|capitalize }}</a>
         {% endfor %}
         {% if writable %}
         <a class="button button--secondary" href="{{ url_for('tasks.create', lead_id=lead.id, origin='profile', return_origin=return_token('action')) }}">{{ tr('Create task') }}</a>
@@ -65,7 +65,7 @@
                 <button type="submit" class="button button--secondary">{{ tr('Save status') }}</button>
             </form>
             {% endif %}
-            {% if writable and (lead.converted_at or lead.sales_status not in open_statuses) %}
+            {% if writable %}
             <a class="button button--secondary" href="{{ url_for('leads.opportunity_status', lead_id=lead.id, operation='close' if lead.sales_status in open_statuses else 'reopen', origin=return_token('action')) }}">{{ tr('Close customer') if lead.sales_status in open_statuses else tr('Reopen customer') }}</a>
             {% endif %}
             <div class="profile-description">
@@ -91,7 +91,7 @@
         <header class="panel-heading"><h2>{{ icon('clock', 19) }} {{ tr('Customer activity') }}</h2><small>{{ tr('Cairo time') }}</small></header>
         <nav class="tabs profile-tabs" aria-label="{{ tr('Customer activity') }}">
             {% for section in sections %}
-            <a href="{{ url_for('leads.detail', lead_id=lead.id, section=section) }}"{% if section == panel %} aria-current="page"{% endif %}>{{ tr(section|capitalize) }}</a>
+            <a href="{{ url_for('leads.detail', lead_id=lead.id, section=section, list_origin=list_origin) }}"{% if section == panel %} aria-current="page"{% endif %}>{{ tr(section|capitalize) }}</a>
             {% endfor %}
         </nav>
         {% if page.items %}
@@ -106,8 +106,8 @@
         {% else %}{{ empty({'timeline':'No activities yet', 'procedures':'No procedures yet', 'notes':'No notes yet', 'actions':'No related actions available', 'tasks':'No related tasks available'}[panel]) }}{% endif %}
         {% if page.has_prev or page.has_next %}
         <nav class="pagination" aria-label="{{ tr('Activity pagination') }}">
-            {% if page.has_prev %}<a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=lead.id, section=panel, page=page.prev_num) }}">{{ tr('Previous') }}</a>{% endif %}
-            {% if page.has_next %}<a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=lead.id, section=panel, page=page.next_num) }}">{{ tr('Next') }}</a>{% endif %}
+            {% if page.has_prev %}<a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=lead.id, section=panel, page=page.prev_num, list_origin=list_origin) }}">{{ tr('Previous') }}</a>{% endif %}
+            {% if page.has_next %}<a class="button button--secondary" href="{{ url_for('leads.detail', lead_id=lead.id, section=panel, page=page.next_num, list_origin=list_origin) }}">{{ tr('Next') }}</a>{% endif %}
         </nav>
         {% endif %}
     </section>

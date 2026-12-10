@@ -15,6 +15,7 @@ NAVIGATION = {
     "admin": (
         ("overview", "Overview", "grid"), ("inbox", "Inbox", "inbox"),
         ("leads", "Leads", "people"),
+        ("hot-leads", "Hot Leads", "people"),
         ("approvals", "Approvals", "check"),
         ("bookings", "Actions", "clock"), ("calendar", "Calendar", "calendar"),
         ("tasks", "Tasks", "check"), ("teams", "Teams", "people"),
@@ -25,6 +26,7 @@ NAVIGATION = {
     "manager": (
         ("overview", "Overview", "grid"), ("inbox", "Inbox", "inbox"),
         ("leads", "Team Leads", "people"),
+        ("hot-leads", "Hot Leads", "people"),
         ("approvals", "Approvals", "check"),
         ("bookings", "Actions", "clock"), ("calendar", "Team Calendar", "calendar"),
         ("tasks", "Team Tasks", "check"), ("my-team", "My Team", "people"),
@@ -32,6 +34,7 @@ NAVIGATION = {
     ),
     "salesperson": (
         ("overview", "My Day", "grid"), ("leads", "My Leads", "people"),
+        ("hot-leads", "Hot Leads", "people"),
         ("approvals", "My Approvals", "check"),
         ("bookings", "My Actions", "clock"),
         ("calendar", "My Calendar", "calendar"), ("tasks", "My Tasks", "check"),
@@ -52,7 +55,7 @@ def _navigation():
 
 def render_workspace(template, section, title, *, statistics=False, **context):
     navigation = _navigation()
-    live_sections = {"inbox", "leads", "bookings", "calendar", "tasks", "notifications", "approvals"}
+    live_sections = {"inbox", "leads", "hot-leads", "bookings", "calendar", "tasks", "notifications", "approvals"}
     live = section in live_sections or statistics
     fragment = live and request.method == "GET" and request.headers.get("X-CRM-Fragment") == "1"
     live_record = any(key.endswith("_id") for key in (request.view_args or {})) or bool(request.args.get("lead_id"))
