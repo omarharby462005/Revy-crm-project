@@ -96,7 +96,7 @@
         {% if can_override %}<input type="hidden" name="override" value="1">{% endif %}
         <h3>{{ tr('Admin override' if can_override else 'Review request') }}</h3>
         <div class="field"><label for="decision-{{ row.id }}">{{ tr('Decision note') }}</label>
-            <textarea id="decision-{{ row.id }}" name="note" rows="3" dir="auto" required maxlength="4000"
+            <textarea id="decision-{{ row.id }}" name="note" rows="3" dir="auto" maxlength="4000"
                 placeholder="{{ tr('Explain the decision and any next steps for the salesperson.') }}"></textarea></div>
         <div class="approval-controls">
             {% if row.state != 'approved' and not approval_deadline_passed(row) %}<button class="button approval-approve" name="decision" value="approved">{{ icon('check', 17) }} {{ tr('Approve') }}</button>{% endif %}

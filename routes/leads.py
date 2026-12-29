@@ -120,6 +120,8 @@ def _page(inbox=False, attention=False, hot=False):
         query = query.where(Lead.sales_status.in_(OPEN_STATUSES))
     elif filters["status"] in dict(STATUS_OPTIONS):
         query = query.where(Lead.sales_status == filters["status"])
+    elif not (inbox or attention or hot):
+        query = query.where(Lead.sales_status.in_(OPEN_STATUSES))
     if filters["returning"] in ("yes", "no"):
         query = query.where(Lead.return_count > 0 if filters["returning"] == "yes" else Lead.return_count == 0)
     if filters["interest"] in ("Cold", "Warm", "Hot"):

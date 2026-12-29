@@ -233,7 +233,7 @@ def decide(actor_id, request_id, decision, note, *, override=False):
 
     if decision not in ("approved", "denied"):
         raise LeadChangeError("Choose approval or denial.")
-    note = _note(note)
+    note = _note(note) if note.strip() else ""
     identity = db.session.execute(select(ActionApproval.lead_id, ActionApproval.requester_id)
                                   .where(ActionApproval.id == request_id)).one_or_none()
     if identity is None:
