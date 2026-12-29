@@ -4,7 +4,7 @@
 {% set list_origin = return_token('action') %}
 <header class="page-heading">
     <div><h1>{{ icon('inbox' if inbox else 'people', 27) }} {{ tr(title) }}</h1>
-        <p>{{ tr('Unclaimed customers') if inbox else tr('Customers with an inactive team or ineligible owner') if attention else tr('Customers in your workspace') }}</p>
+        <p>{{ tr('Unclaimed customers') if inbox else tr('Open customers without a future scheduled action') if forgotten else tr('Customers with an inactive team or ineligible owner') if attention else tr('Customers in your workspace') }}</p>
     </div>
     {% if admin and not inbox and not attention %}
     <div class="row-actions">
@@ -83,6 +83,7 @@
                 {% else %}{{ status(labels[lead.sales_status]) }}{% endif %}
             </td>
             <td class="opportunity-summary">
+                {% if forgotten %}{{ tr(action_labels[lead.id]) }}{% else %}
                 {% set meeting = meetings.get(lead.id) %}
                 {% if hot and meeting %}
                     {% set link = url_for('approvals.details', request_id=meeting.id, origin=list_origin) if meeting.kind == 'approval' else url_for('bookings.detail', booking_id=meeting.id, origin=list_origin) if meeting.kind == 'booking' else url_for('bookings.history_detail', activity_id=meeting.id, origin=list_origin) %}
@@ -90,6 +91,7 @@
                     {{ status(meeting.status, {'Scheduled': 'info', 'Completed': 'success', 'Cancelled': 'danger', 'Pending Approval': 'warning', 'Pending Reschedule': 'warning', 'Expired': 'danger', 'Overdue': 'warning', 'No Show': 'warning'}[meeting.status]) }}
                     {% if meeting.pending_id %}<small class="lead-preview"><a href="{{ url_for('approvals.details', request_id=meeting.pending_id, origin=list_origin) }}">{{ tr('Pending Approval') }} · {{ tr({'completed': 'Completion', 'cancelled': 'Cancellation', 'no_show': 'No Show'}[meeting.pending_operation]) }}</a></small>{% endif %}
                 {% elif hot %}—{% else %}{{ tr(booking_labels[lead.id]) }}{% endif %}
+                {% endif %}
             </td>
             <td>{{ lead.assigned_user.name if lead.assigned_user else tr('Team pool') if lead.team_id else tr('Shared Inbox') }}
                 {% if lead.team %}<small class="lead-preview">{{ lead.team.name }}</small>{% endif %}

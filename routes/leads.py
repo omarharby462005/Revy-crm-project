@@ -13,7 +13,7 @@ from services.activity_service import (
 )
 from services.agent_conversation import profile_conversation
 from services.agent_service import booking_contexts
-from services.booking_service import booking_summaries, is_overdue
+from services.booking_service import action_history_summaries, booking_summaries, is_overdue
 from services.hot_leads import has_meeting, meeting_summaries
 from services.lead_service import (
     BATCH_LIMIT, OPEN_STATUSES, SOURCES, STATUS_OPTIONS, DuplicateLeadError, LeadAccessError, LeadChangeError,
@@ -84,7 +84,7 @@ def _legacy_filters():
 OPPORTUNITY_TABS = {"active": "Active", "closed_won": "Closed Won", "closed_lost": "Closed Lost", "all": "All"}
 
 
-def _page(inbox=False, attention=False, hot=False):
+def _page(inbox=False, attention=False, hot=False, forgotten=False):
     actor = current_user
     admin = has_role(actor, "admin")
     manages = has_role(actor, *TEAM_ROLES)
@@ -94,7 +94,15 @@ def _page(inbox=False, attention=False, hot=False):
     score = interest_expression()
     query = scoped_query(actor, Lead)
     if hot:
-        query = query.where(has_meeting())
+        query = query.where(has_meeting(), Lead.sales_status.in_(OPEN_STATUSES))
+    if forgotten:
+        future_action = select(Booking.id).where(
+            Booking.lead_id == Lead.id,
+            Booking.type.in_(('call', 'meeting')),
+            Booking.status == 'scheduled',
+            Booking.start_at > to_utc_storage(utc_now()),
+        ).exists()
+        query = query.where(Lead.sales_status.in_(OPEN_STATUSES), ~future_action)
     if attention:
         query = query.where(lead_needs_owner_attention())
     if filters["classification"] == "opportunity":
@@ -120,7 +128,7 @@ def _page(inbox=False, attention=False, hot=False):
         query = query.where(Lead.sales_status.in_(OPEN_STATUSES))
     elif filters["status"] in dict(STATUS_OPTIONS):
         query = query.where(Lead.sales_status == filters["status"])
-    elif not (inbox or attention or hot):
+    elif not (inbox or attention or hot or forgotten):
         query = query.where(Lead.sales_status.in_(OPEN_STATUSES))
     if filters["returning"] in ("yes", "no"):
         query = query.where(Lead.return_count > 0 if filters["returning"] == "yes" else Lead.return_count == 0)
@@ -150,9 +158,10 @@ def _page(inbox=False, attention=False, hot=False):
         per_page=10, max_per_page=10,
     )
 
-    view = "hot-leads" if hot else "inbox" if inbox else "leads"
-    endpoint = ".hot_leads" if hot else ".inbox" if inbox else ".owner_attention" if attention else ".leads_index"
-    title = ("Hot Leads" if hot else "Owner attention" if attention else "Shared Inbox" if inbox else
+    view = "hot-leads" if hot else "forgotten-leads" if forgotten else "inbox" if inbox else "leads"
+    endpoint = (".hot_leads" if hot else ".forgotten_leads" if forgotten else ".inbox" if inbox else
+                ".owner_attention" if attention else ".leads_index")
+    title = ("Hot Leads" if hot else "Forgotten Leads" if forgotten else "Owner attention" if attention else "Shared Inbox" if inbox else
              "Leads" if admin else "Team Leads" if manages else "My Leads")
     incoming_ids = set()
     if manages and page.items:
@@ -163,7 +172,8 @@ def _page(inbox=False, attention=False, hot=False):
         "leads/list.html", view, title, page=page, inbox=inbox, attention=attention, admin=admin,
         manages=manages, teams=teams, employees=employees, filters=filters, endpoint=endpoint,
         sort_options=SORT, statuses=STATUS_OPTIONS, open_statuses=OPEN_STATUSES,
-        hot=hot, meetings=meeting_summaries(actor, [lead.id for lead in page.items]) if hot else {},
+        hot=hot, forgotten=forgotten, meetings=meeting_summaries(actor, [lead.id for lead in page.items]) if hot else {},
+        action_labels=action_history_summaries(actor, page.items) if forgotten else {},
         labels=dict(STATUS_OPTIONS), booking_labels=booking_summaries(actor, page.items),
         interest_score=interest_score, interest_band=interest_band, cairo=from_utc_storage,
         incoming_ids=incoming_ids,
@@ -212,6 +222,12 @@ def leads_index():
 @require_roles(*ALL_ROLES)
 def hot_leads():
     return _page(hot=True)
+
+
+@leads.get("/workspace/forgotten-leads")
+@require_roles(*TEAM_ROLES)
+def forgotten_leads():
+    return _page(forgotten=True)
 
 
 @leads.get("/workspace/leads/owner-attention")

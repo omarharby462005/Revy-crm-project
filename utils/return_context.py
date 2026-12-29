@@ -4,7 +4,7 @@ from itsdangerous import BadSignature, URLSafeSerializer
 
 
 ACTION_ORIGINS = {"leads.detail", "bookings.index", "bookings.incoming", "dashboard.index", "approvals.index",
-                  "calendar.index", "leads.hot_leads", "leads.leads_index", "leads.inbox", "leads.owner_attention",
+                  "calendar.index", "leads.hot_leads", "leads.leads_index", "leads.forgotten_leads", "leads.inbox", "leads.owner_attention",
                   "tasks.index"}
 
 

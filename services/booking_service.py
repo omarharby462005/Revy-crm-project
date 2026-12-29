@@ -15,7 +15,7 @@ from services.lead_service import (
     LeadAccessError, LeadChangeError, _audit, _locked, change_ownership, has_eligible_ownership,
     lock_lead_for_edit, reopen_customer,
 )
-from utils.datetime_utils import ACTION_OVERDUE_AFTER, cairo_wall_time, to_utc_storage
+from utils.datetime_utils import ACTION_OVERDUE_AFTER, cairo_wall_time, from_utc_storage, to_utc_storage
 from utils.permissions import can_mutate_locked_booking, scoped_query
 from utils.phone_utils import normalize_egyptian_phone
 
@@ -339,4 +339,38 @@ def booking_summaries(actor, leads):
                 labels[lead_id] = "Multiple Scheduled Bookings"
         elif labels[lead_id] == "Not Booked":
             labels[lead_id] = terminal[booking.status]
+    return labels
+
+
+def action_history_summaries(actor, leads):
+    labels = {lead.id: "No previous action" for lead in leads}
+    if not labels:
+        return labels
+    now = utc_storage_now()
+    rows = db.session.scalars(scoped_query(actor, Booking).where(Booking.lead_id.in_(labels))
+                              .order_by(Booking.updated_at.desc(), Booking.id.desc()))
+    seen = set()
+    for booking in rows:
+        if booking.lead_id in seen:
+            continue
+        seen.add(booking.lead_id)
+        state = (("Overdue" if is_overdue(booking, now) else "Scheduled")
+                 if booking.status == "scheduled" else
+                 {"completed": "Completed", "cancelled": "Cancelled", "no_show": "No Show"}.get(
+                     booking.status, booking.status.replace("_", " ").title()))
+        when = from_utc_storage(booking.start_at).strftime("%d %b %Y, %H:%M Cairo")
+        labels[booking.lead_id] = f"{state} {booking.type.title()} · {when}"
+    # Older recorded actions are retained as Activities; use them only when no
+    # Booking row exists for that lead.
+    histories = db.session.scalars(scoped_query(actor, Activity).where(
+        Activity.lead_id.in_(labels), Activity.type.in_(("phone_call", "meeting")),
+        Activity.deleted_at.is_(None),
+    ).order_by(Activity.occurred_at.desc(), Activity.id.desc()))
+    for record in histories:
+        if record.lead_id in seen:
+            continue
+        seen.add(record.lead_id)
+        when = from_utc_storage(record.occurred_at).strftime("%d %b %Y, %H:%M Cairo")
+        kind = "Call" if record.type == "phone_call" else "Meeting"
+        labels[record.lead_id] = f"Completed {kind} · {when}"
     return labels
